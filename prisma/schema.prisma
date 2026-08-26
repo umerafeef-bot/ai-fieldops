@@ -1,0 +1,971 @@
+// =============================================================================
+// AI FieldOps — data model
+// =============================================================================
+// Design notes:
+//
+// * Multi-tenancy. `Organization` is the tenant boundary. Every tenant-owned
+//   model carries `organizationId` and leads its composite indexes with it, so
+//   tenant-scoped queries stay index-only and a missing scope is conspicuous in
+//   review rather than silently returning another tenant's rows.
+//
+// * Requests vs jobs. A `ServiceRequest` is the customer's ticket — what they
+//   asked for. A `Job` is a unit of dispatched field work against that ticket.
+//   Keeping them separate is what makes revisits, reassignment and partial
+//   completion expressible without destroying the customer's history.
+//
+// * Deterministic queueing. `QueueItem.priorityRank` is a denormalised integer
+//   (CRITICAL=0 … LOW=4) and `sequence` is a monotonic counter. Ordering by
+//   (priorityRank, sequence) is total, index-backed and reproducible — the
+//   property the spec requires for a testable queue. Wall-clock timestamps are
+//   deliberately NOT the tiebreaker: they collide under load and skew between
+//   client and server.
+//
+// * Offline conflict handling. `Job.version` gives optimistic concurrency, and
+//   `SyncOperation.idempotencyKey` makes replayed mutations safe. Both are
+//   required for the Day 5 sync engine and are cheaper to introduce now than to
+//   retrofit onto existing rows.
+//
+// * AI is recorded, not trusted. Values the application acts on live on
+//   `ServiceRequest` as ordinary validated columns. Every model interaction is
+//   also persisted to `AiAnalysis` with its raw output and validation result, so
+//   an operator can always answer "why did the system decide this?".
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================ enums =========================================
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  TECHNICIAN
+  CUSTOMER
+}
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum TokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+/// Ordered most to least urgent. The numeric ordering used by the queue lives in
+/// QueueItem.priorityRank; this enum is the domain vocabulary.
+enum Priority {
+  CRITICAL
+  URGENT
+  HIGH
+  NORMAL
+  LOW
+}
+
+enum ServiceRequestStatus {
+  SUBMITTED
+  TRIAGED
+  QUEUED
+  ASSIGNED
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+}
+
+enum JobStatus {
+  PENDING
+  ACCEPTED
+  TRAVELING
+  IN_PROGRESS
+  PAUSED
+  COMPLETED
+  CANCELLED
+  FAILED
+}
+
+enum QueueItemState {
+  WAITING
+  RESERVED
+  ASSIGNED
+  DISMISSED
+}
+
+enum TechnicianAvailability {
+  AVAILABLE
+  BUSY
+  OFF_SHIFT
+  ON_LEAVE
+}
+
+enum SkillSource {
+  AI
+  MANUAL
+}
+
+enum AiWorkflow {
+  COMPLAINT_ANALYSIS
+  TECHNICIAN_RECOMMENDATION
+  JOB_SUMMARY
+  BUSINESS_ANALYST
+}
+
+enum AiAnalysisStatus {
+  PENDING
+  SUCCEEDED
+  /// Model responded but the payload failed schema validation, so it was discarded.
+  REJECTED
+  /// Transport or provider error.
+  FAILED
+  /// No AI provider is configured; a deterministic fallback was used instead.
+  UNAVAILABLE
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  WEB_PUSH
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum DevicePlatform {
+  WEB
+  IOS
+  ANDROID
+  UNKNOWN
+}
+
+enum SyncEntityType {
+  JOB
+  JOB_NOTE
+  JOB_PART
+  ATTACHMENT
+}
+
+enum SyncOperationType {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+enum SyncOperationStatus {
+  PENDING
+  PROCESSING
+  APPLIED
+  /// Server state diverged; resolution recorded in `resolution`.
+  CONFLICT
+  FAILED
+  DISCARDED
+}
+
+enum ConflictResolution {
+  CLIENT_WINS
+  SERVER_WINS
+  MERGED
+  MANUAL_REVIEW
+}
+
+enum AttachmentKind {
+  PROBLEM_PHOTO
+  COMPLETION_PHOTO
+  SIGNATURE
+  DOCUMENT
+}
+
+// ============================ tenancy =======================================
+
+model Organization {
+  id       String @id @default(cuid())
+  name     String
+  slug     String @unique
+  timezone String @default("UTC")
+
+  /// Monotonic counter for human-readable references (SR-000123). Incremented
+  /// inside the same transaction that creates the request, under a row lock, so
+  /// concurrent submissions cannot collide.
+  requestSequence Int @default(0)
+  jobSequence     Int @default(0)
+  queueSequence   Int @default(0)
+
+  /// Operational preferences validated by Zod at the application edge. Kept as
+  /// JSON because the shape is expected to churn; anything queried or reported
+  /// on is promoted to a real column instead.
+  settings Json @default("{}")
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  archivedAt DateTime?
+
+  users           User[]
+  customers       Customer[]
+  technicians     Technician[]
+  skills          Skill[]
+  serviceRequests ServiceRequest[]
+  jobs            Job[]
+  queueItems      QueueItem[]
+  notifications   Notification[]
+  devices         Device[]
+  syncOperations  SyncOperation[]
+  auditLogs       AuditLog[]
+  attachments     Attachment[]
+  feedback        Feedback[]
+  slaPolicies     SlaPolicy[]
+  aiAnalyses      AiAnalysis[]
+
+  @@index([archivedAt])
+}
+
+/// Response and resolution targets per priority. Stored per organisation because
+/// SLA performance is a headline analytics metric and must be configurable
+/// without a deploy.
+model SlaPolicy {
+  id             String   @id @default(cuid())
+  organizationId String
+  priority       Priority
+
+  respondWithinMinutes Int
+  resolveWithinMinutes Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, priority])
+}
+
+// ============================ identity ======================================
+
+model User {
+  id             String @id @default(cuid())
+  organizationId String
+
+  /// Always persisted lowercase; normalisation happens at the application edge
+  /// so that uniqueness is genuinely case-insensitive without a citext extension.
+  email        String
+  passwordHash String
+  name         String
+  phone        String?
+  avatarUrl    String?
+
+  role   UserRole
+  status UserStatus @default(INVITED)
+
+  emailVerifiedAt DateTime?
+
+  // --- second factor (wired up on Day 2) ---
+  twoFactorEnabled   Boolean   @default(false)
+  /// Encrypted at rest with a key derived from AUTH_SECRET — never the raw secret.
+  twoFactorSecret    String?
+  twoFactorEnrolledAt DateTime?
+
+  // --- brute-force resistance ---
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sessions           Session[]
+  recoveryCodes      RecoveryCode[]
+  verificationTokens VerificationToken[]
+  technicianProfile  Technician?
+  customerProfile    Customer?
+  devices            Device[]
+  notifications      Notification[]
+  syncOperations     SyncOperation[]
+  auditLogs          AuditLog[]          @relation("AuditLogActor")
+  createdRequests    ServiceRequest[]    @relation("ServiceRequestCreatedBy")
+  jobNotes           JobNote[]
+  uploadedAttachments Attachment[]       @relation("AttachmentUploadedBy")
+  overriddenAnalyses AiAnalysis[]        @relation("AiAnalysisOverriddenBy")
+  reservedQueueItems QueueItem[]         @relation("QueueItemReservedBy")
+
+  @@unique([organizationId, email])
+  @@index([organizationId, role, status])
+  @@index([email])
+}
+
+model Session {
+  id     String @id @default(cuid())
+  userId String
+
+  /// Only the hash is stored; the raw token exists solely in the client cookie,
+  /// so a database disclosure does not hand over live sessions.
+  tokenHash String @unique
+
+  /// Sessions start un-elevated. A user with 2FA enabled must satisfy the second
+  /// factor before this flips true, which is what stops a stolen password from
+  /// being sufficient on its own.
+  twoFactorSatisfied Boolean @default(false)
+
+  ipAddress String?
+  userAgent String?
+
+  expiresAt  DateTime
+  lastUsedAt DateTime  @default(now())
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+/// Single-use 2FA recovery codes, stored hashed.
+model RecoveryCode {
+  id     String @id @default(cuid())
+  userId String
+
+  codeHash String    @unique
+  usedAt   DateTime?
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, usedAt])
+}
+
+/// Email verification and password reset share one table: identical lifecycle,
+/// distinguished by `purpose`. Two tables would duplicate the expiry and
+/// single-use logic.
+model VerificationToken {
+  id     String @id @default(cuid())
+  userId String
+
+  tokenHash String       @unique
+  purpose   TokenPurpose
+
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, usedAt])
+  @@index([expiresAt])
+}
+
+// ============================ people ========================================
+
+model Customer {
+  id             String @id @default(cuid())
+  organizationId String
+
+  /// Optional: a customer record can be created by a manager before (or without)
+  /// the customer ever having a login.
+  userId String? @unique
+
+  name         String
+  email        String?
+  phone        String?
+  companyName  String?
+
+  addressLine1 String?
+  addressLine2 String?
+  city         String?
+  region       String?
+  postalCode   String?
+  country      String?
+  latitude     Float?
+  longitude    Float?
+
+  notes String?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  archivedAt DateTime?
+
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user            User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  serviceRequests ServiceRequest[]
+  feedback        Feedback[]
+
+  @@index([organizationId, archivedAt])
+  @@index([organizationId, name])
+  @@index([organizationId, email])
+}
+
+model Technician {
+  id             String @id @default(cuid())
+  organizationId String
+  userId         String @unique
+
+  employeeCode String?
+  availability TechnicianAvailability @default(OFF_SHIFT)
+
+  /// Capacity ceiling used by assignment and by the AI recommendation workflow.
+  maxConcurrentJobs Int @default(3)
+
+  /// Last known position, updated opportunistically by the technician app.
+  /// Nullable because location permission is optional and may be denied.
+  lastLatitude  Float?
+  lastLongitude Float?
+  lastLocationAt DateTime?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  archivedAt DateTime?
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skills       TechnicianSkill[]
+  jobs         Job[]
+
+  @@unique([organizationId, employeeCode])
+  @@index([organizationId, availability, archivedAt])
+}
+
+/// Organisation-scoped skill catalogue. A controlled vocabulary is what lets
+/// free-text AI output be mapped onto something matchable, instead of comparing
+/// arbitrary strings.
+model Skill {
+  id             String @id @default(cuid())
+  organizationId String
+
+  key         String
+  name        String
+  description String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization    Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  technicians     TechnicianSkill[]
+  serviceRequests ServiceRequestSkill[]
+
+  @@unique([organizationId, key])
+  @@index([organizationId, name])
+}
+
+model TechnicianSkill {
+  id           String @id @default(cuid())
+  technicianId String
+  skillId      String
+
+  /// 1 = can assist, 5 = specialist. Weighted by the recommendation workflow.
+  proficiency Int @default(3)
+
+  createdAt DateTime @default(now())
+
+  technician Technician @relation(fields: [technicianId], references: [id], onDelete: Cascade)
+  skill      Skill      @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([technicianId, skillId])
+  @@index([skillId])
+}
+
+// ============================ work ==========================================
+
+model ServiceRequest {
+  id             String @id @default(cuid())
+  organizationId String
+  customerId     String
+
+  /// Human-readable identifier shown in the UI and quoted by customers on the
+  /// phone. Sequential per organisation.
+  reference String
+
+  createdById String?
+
+  title       String
+  description String
+
+  /// Free-text category as determined during triage (AI-suggested, human-
+  /// overridable). Not an enum: categories are business-specific and change
+  /// without a deploy.
+  category String?
+
+  priority Priority             @default(NORMAL)
+  status   ServiceRequestStatus @default(SUBMITTED)
+
+  /// True once a human has confirmed or corrected the triage values. Distinguishes
+  /// "a model guessed this" from "a person stands behind this".
+  triageConfirmed Boolean @default(false)
+
+  estimatedDurationMinutes Int?
+  suggestedParts           Json?
+
+  // --- service address; defaults to the customer's on creation but may differ ---
+  addressLine1 String?
+  addressLine2 String?
+  city         String?
+  region       String?
+  postalCode   String?
+  country      String?
+  latitude     Float?
+  longitude    Float?
+
+  // --- SLA and lifecycle timestamps, the basis of every analytics metric ---
+  respondBy    DateTime?
+  resolveBy    DateTime?
+  submittedAt  DateTime  @default(now())
+  triagedAt    DateTime?
+  /// First transition into ASSIGNED — drives average response time.
+  respondedAt  DateTime?
+  /// Transition into COMPLETED — drives average resolution time.
+  completedAt  DateTime?
+  cancelledAt  DateTime?
+  cancellationReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization  Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  customer      Customer              @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy     User?                 @relation("ServiceRequestCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  requiredSkills ServiceRequestSkill[]
+  queueItem     QueueItem?
+  jobs          Job[]
+  aiAnalyses    AiAnalysis[]
+  attachments   Attachment[]
+  feedback      Feedback?
+
+  @@unique([organizationId, reference])
+  @@index([organizationId, status, priority])
+  @@index([organizationId, submittedAt])
+  @@index([organizationId, priority, submittedAt])
+  @@index([customerId, status])
+  @@index([organizationId, resolveBy])
+}
+
+model ServiceRequestSkill {
+  id               String @id @default(cuid())
+  serviceRequestId String
+  skillId          String
+
+  weight Int         @default(1)
+  source SkillSource @default(MANUAL)
+
+  createdAt DateTime @default(now())
+
+  serviceRequest ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  skill          Skill          @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceRequestId, skillId])
+  @@index([skillId])
+}
+
+/// The dispatch queue. One row per request awaiting or undergoing assignment.
+model QueueItem {
+  id               String @id @default(cuid())
+  organizationId   String
+  serviceRequestId String @unique
+
+  state QueueItemState @default(WAITING)
+
+  /// CRITICAL=0 … LOW=4. Denormalised from ServiceRequest.priority so ordering is
+  /// a plain integer sort rather than an enum comparison, and so an escalation
+  /// can move an item without rewriting the request.
+  priorityRank Int
+
+  /// Monotonic insertion counter — the FIFO tiebreaker within a priority band.
+  ///
+  /// Assigned by the application from Organization.queueSequence inside the same
+  /// transaction as the insert, under a row lock. Deliberately not a database
+  /// sequence: a per-tenant counter keeps ordering free of cross-tenant gaps, is
+  /// portable across connectors, and lets tests assert exact positions.
+  sequence Int
+
+  enqueuedAt DateTime @default(now())
+
+  // --- reservation prevents two dispatchers assigning the same request ---
+  reservedAt     DateTime?
+  reservedById   String?
+  reservationExpiresAt DateTime?
+
+  assignedAt    DateTime?
+  dismissedAt   DateTime?
+  dismissReason String?
+
+  /// Incremented by the ageing pass when an item waits past its response target.
+  escalationCount Int       @default(0)
+  lastEscalatedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  serviceRequest ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  reservedBy     User?          @relation("QueueItemReservedBy", fields: [reservedById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, sequence])
+  /// The dispatch query: next waiting item for a tenant, in deterministic order.
+  @@index([organizationId, state, priorityRank, sequence])
+  @@index([reservationExpiresAt])
+}
+
+model Job {
+  id               String @id @default(cuid())
+  organizationId   String
+  serviceRequestId String
+  technicianId     String?
+
+  reference String
+
+  status JobStatus @default(PENDING)
+
+  /// Optimistic concurrency token. An offline client submits the version it last
+  /// saw; a mismatch is a conflict rather than a silent overwrite of somebody
+  /// else's work.
+  version Int @default(1)
+
+  scheduledFor DateTime?
+  assignedAt   DateTime?
+  acceptedAt   DateTime?
+  startedAt    DateTime?
+  pausedAt     DateTime?
+  completedAt  DateTime?
+  cancelledAt  DateTime?
+
+  /// Recorded rather than derived, because pauses mean elapsed wall-clock time is
+  /// not the same as time worked.
+  workedMinutes Int?
+
+  /// Technician's own words.
+  resolutionNotes String?
+  /// AI-drafted customer-facing report. Kept separate from resolutionNotes so the
+  /// human record is never overwritten by generated text.
+  aiSummary       String?
+  aiSummaryAcceptedAt DateTime?
+
+  failureReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  serviceRequest ServiceRequest  @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  technician     Technician?     @relation(fields: [technicianId], references: [id], onDelete: SetNull)
+  notes          JobNote[]
+  parts          JobPart[]
+  attachments    Attachment[]
+  syncOperations SyncOperation[]
+
+  @@unique([organizationId, reference])
+  @@index([organizationId, status])
+  @@index([technicianId, status])
+  @@index([serviceRequestId])
+  @@index([organizationId, completedAt])
+  @@index([organizationId, scheduledFor])
+}
+
+model JobNote {
+  id       String @id @default(cuid())
+  jobId    String
+  authorId String?
+
+  body String
+
+  /// Controls whether the note appears in the customer's timeline. Internal by
+  /// default: technicians must opt in to sharing, not opt out.
+  customerVisible Boolean @default(false)
+
+  /// True when captured without connectivity. `clientCreatedAt` preserves the
+  /// moment of authorship, which can precede `createdAt` by hours.
+  createdOffline  Boolean   @default(false)
+  clientCreatedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  job    Job   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  author User? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([jobId, createdAt])
+}
+
+model JobPart {
+  id    String @id @default(cuid())
+  jobId String
+
+  name     String
+  sku      String?
+  quantity Int     @default(1)
+
+  /// Decimal, never Float: money must not accumulate binary rounding error.
+  unitCost Decimal? @db.Decimal(12, 2)
+
+  createdOffline  Boolean   @default(false)
+  clientCreatedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+}
+
+model Feedback {
+  id               String @id @default(cuid())
+  organizationId   String
+  serviceRequestId String @unique
+  customerId       String
+
+  /// 1–5. Range is enforced at the application edge and by a check constraint
+  /// added in migration SQL.
+  rating  Int
+  comment String?
+
+  createdAt DateTime @default(now())
+
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  serviceRequest ServiceRequest @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  customer       Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, rating])
+  @@index([organizationId, createdAt])
+}
+
+// ============================ AI ============================================
+
+/// An immutable record of every model interaction: what was asked, what came
+/// back, whether it validated, and whether a human overrode it. This is what
+/// makes AI behaviour auditable instead of magical.
+model AiAnalysis {
+  id               String  @id @default(cuid())
+  organizationId   String
+  serviceRequestId String?
+
+  workflow AiWorkflow
+  status   AiAnalysisStatus @default(PENDING)
+
+  model         String?
+  promptVersion String?
+
+  /// Exactly what the provider returned, before validation. Retained so a bad
+  /// decision can be reconstructed after the fact.
+  rawOutput Json?
+
+  /// The subset that passed schema validation and was safe to act on.
+  validatedOutput Json?
+  validationErrors Json?
+
+  confidence Float?
+  latencyMs  Int?
+  tokensUsed Int?
+
+  appliedAt         DateTime?
+  overriddenById    String?
+  overriddenAt      DateTime?
+
+  createdAt DateTime @default(now())
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  serviceRequest ServiceRequest? @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  overriddenBy   User?           @relation("AiAnalysisOverriddenBy", fields: [overriddenById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, workflow, createdAt])
+  @@index([serviceRequestId, workflow])
+  @@index([organizationId, status])
+}
+
+// ============================ delivery ======================================
+
+model Notification {
+  id             String @id @default(cuid())
+  organizationId String
+  userId         String
+
+  /// Domain event name, e.g. "job.assigned". A string rather than an enum so new
+  /// event types do not require a migration.
+  type    String
+  channel NotificationChannel
+  status  NotificationStatus  @default(PENDING)
+
+  title String
+  body  String
+  /// Deep-link target and any structured payload the client needs.
+  data  Json?
+
+  /// Makes delivery idempotent: retries and multi-instance workers cannot produce
+  /// duplicate notifications for the same event and channel.
+  dedupeKey String? @unique
+
+  sentAt        DateTime?
+  readAt        DateTime?
+  failureReason String?
+  attempts      Int       @default(0)
+
+  createdAt DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@index([organizationId, status])
+}
+
+/// A browser or handset belonging to a user. Doubles as the push-subscription
+/// record and as the identity an offline sync batch arrives from.
+model Device {
+  id             String @id @default(cuid())
+  organizationId String
+  userId         String
+
+  /// Generated and persisted client-side, so the same handset is recognised
+  /// across sessions.
+  deviceIdentifier String
+  platform         DevicePlatform @default(UNKNOWN)
+  userAgent        String?
+  label            String?
+
+  // --- Web Push subscription (absent until the user grants permission) ---
+  pushEndpoint String? @unique
+  pushP256dh   String?
+  pushAuth     String?
+
+  lastSeenAt DateTime  @default(now())
+  lastSyncAt DateTime?
+  revokedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  syncOperations SyncOperation[]
+
+  @@unique([userId, deviceIdentifier])
+  @@index([organizationId, revokedAt])
+}
+
+/// One queued offline mutation. Persisted server-side on receipt so that a batch
+/// is durable before it is applied, and so a failed operation can be retried or
+/// escalated for manual review rather than lost.
+model SyncOperation {
+  id             String @id @default(cuid())
+  organizationId String
+  userId         String
+  deviceId       String
+  jobId          String?
+
+  /// Client-generated and globally unique. Replaying a batch is therefore a
+  /// no-op rather than a duplicate write.
+  idempotencyKey String @unique
+
+  entityType SyncEntityType
+  entityId   String?
+  operation  SyncOperationType
+  payload    Json
+
+  /// Job.version as seen by the client, used to detect divergence.
+  baseVersion Int?
+
+  status SyncOperationStatus @default(PENDING)
+
+  /// Authorship time on the device, which can be far earlier than receipt.
+  clientCreatedAt DateTime
+  receivedAt      DateTime  @default(now())
+  processedAt     DateTime?
+
+  attempts   Int     @default(0)
+  lastError  String?
+  resolution ConflictResolution?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device       Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  job          Job?         @relation(fields: [jobId], references: [id], onDelete: SetNull)
+
+  /// Drain order: oldest authored operation first, per device.
+  @@index([deviceId, status, clientCreatedAt])
+  @@index([organizationId, status])
+  @@index([jobId])
+}
+
+model Attachment {
+  id             String @id @default(cuid())
+  organizationId String
+
+  kind AttachmentKind
+
+  /// Opaque object-store key. Files are never served from a user-supplied path.
+  storageKey String @unique
+  fileName   String
+  mimeType   String
+  sizeBytes  Int
+  /// Enables duplicate detection and integrity verification after offline upload.
+  checksumSha256 String?
+
+  width  Int?
+  height Int?
+
+  uploadedById     String?
+  serviceRequestId String?
+  jobId            String?
+
+  createdOffline Boolean @default(false)
+
+  createdAt DateTime @default(now())
+
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedBy     User?           @relation("AttachmentUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  serviceRequest ServiceRequest? @relation(fields: [serviceRequestId], references: [id], onDelete: Cascade)
+  job            Job?            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([serviceRequestId])
+  @@index([jobId])
+  @@index([organizationId, createdAt])
+  @@index([checksumSha256])
+}
+
+// ============================ audit =========================================
+
+/// Append-only. There is deliberately no `updatedAt` and no application code path
+/// that mutates or deletes a row: an audit trail that can be edited is not one.
+/// Actor is nullable so system-initiated actions are still recorded.
+model AuditLog {
+  id             String  @id @default(cuid())
+  organizationId String?
+
+  actorUserId String?
+  actorRole   UserRole?
+  /// Denormalised actor label so the trail stays readable after a user is deleted.
+  actorLabel  String?
+
+  action     String
+  entityType String
+  entityId   String?
+  summary    String?
+
+  /// Redacted before write — see redactForAudit(). Secrets and password hashes
+  /// must never reach this table.
+  before Json?
+  after  Json?
+
+  ipAddress String?
+  userAgent String?
+  /// Correlates an audit entry with the request that produced it, and with logs.
+  requestId String?
+
+  createdAt DateTime @default(now())
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  actorUser    User?         @relation("AuditLogActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+  @@index([action, createdAt])
+}

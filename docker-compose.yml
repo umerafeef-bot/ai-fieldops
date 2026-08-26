@@ -1,0 +1,59 @@
+# Local development infrastructure for AI FieldOps.
+#
+# This file provisions *only* the backing services. The Next.js app runs on the
+# host via `npm run dev`, which keeps hot reload fast and avoids bind-mount file
+# watching problems on Windows. A production app image is introduced on Day 7.
+#
+#   docker compose up -d      start Postgres + Redis in the background
+#   docker compose ps         check both report "healthy"
+#   docker compose logs -f    follow logs
+#   docker compose down       stop (data is preserved in named volumes)
+#   docker compose down -v    stop and DELETE all data
+
+name: ai-fieldops
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fieldops-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fieldops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fieldops_dev_only}
+      POSTGRES_DB: ${POSTGRES_DB:-fieldops}
+      # Deterministic collation keeps ORDER BY stable across machines, which
+      # matters because queue ordering is asserted in tests.
+      POSTGRES_INITDB_ARGS: '--encoding=UTF8 --lc-collate=C --lc-ctype=C'
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-fieldops} -d ${POSTGRES_DB:-fieldops}']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: fieldops-redis
+    restart: unless-stopped
+    # appendonly keeps the offline-sync and queue state durable across restarts.
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
