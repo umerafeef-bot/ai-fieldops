@@ -137,6 +137,7 @@ export const POST = defineRoute(
     });
 
     if (twoFactor.enabled) {
+      setSessionCookie(session.token, session.maxAgeSeconds);
       const response = NextResponse.json({ requiresTwoFactor: true, sessionId: session.sessionId } as const, { status: 401 });
       response.headers.set('x-request-id', requestId);
       return withSecureHeaders(applyHsts(response, serverEnv.isProduction));
