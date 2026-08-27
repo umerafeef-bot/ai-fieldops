@@ -17,7 +17,7 @@ export const POST = defineRoute(
   { body: z.object({ code: z.string().min(1).max(64) }) },
   async ({ body, requestId, request }) => {
     const session = await getActiveSession();
-    if (!session || session.twoFactorEnabled || session.twoFactorSatisfied) {
+    if (!session || session.twoFactorSatisfied) {
       const response = NextResponse.json(
         { error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } },
         { status: 401 },
