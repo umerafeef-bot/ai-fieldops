@@ -182,7 +182,7 @@ const ROLE_PERMISSIONS = {
 const PERMISSION_SETS: Readonly<Record<UserRole, ReadonlySet<Permission>>> = Object.freeze(
   Object.fromEntries(
     Object.entries(ROLE_PERMISSIONS).map(([role, permissions]) => [role, new Set(permissions)]),
-  ) as Record<UserRole, ReadonlySet<Permission>>,
+  ) as unknown as Record<UserRole, ReadonlySet<Permission>>,
 );
 
 export function can(role: UserRole, permission: Permission): boolean {

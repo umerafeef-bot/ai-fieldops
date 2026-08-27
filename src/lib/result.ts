@@ -1,4 +1,4 @@
-import { AppError } from './errors';
+import { type AppError } from './errors';
 
 /**
  * Explicit success/failure type for operations whose failure is an expected part

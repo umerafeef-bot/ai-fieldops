@@ -272,6 +272,11 @@ model User {
   /// Encrypted at rest with a key derived from AUTH_SECRET — never the raw secret.
   twoFactorSecret    String?
   twoFactorEnrolledAt DateTime?
+  /// Highest TOTP time-step already accepted for this user. RFC 6238 §5.2 requires a
+  /// code to be single-use: without this, an observed code stays valid for the rest
+  /// of its 30-second window. Compared as ">" so a replay — and any code from an
+  /// earlier step — is refused.
+  twoFactorLastUsedStep Int?
 
   // --- brute-force resistance ---
   failedLoginAttempts Int       @default(0)

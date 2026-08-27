@@ -34,7 +34,7 @@ describe('successResponse', () => {
     expect(payload).toEqual({ ok: true, data: { id: 'job_1' } });
   });
 
-  it('honours a caller-supplied status and headers', async () => {
+  it('honours a caller-supplied status and headers', () => {
     const response = successResponse({ id: 'job_1' }, 201, { Location: '/jobs/job_1' });
     expect(response.status).toBe(201);
     expect(response.headers.get('Location')).toBe('/jobs/job_1');

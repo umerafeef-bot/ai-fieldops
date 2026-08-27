@@ -70,7 +70,7 @@ export type PreviewQueueRow = {
   readonly site: string;
   readonly priority: PriorityValue;
   /** Key into `SERVICE_REQUEST_STATUS_META`. */
-  readonly status: 'NEW' | 'TRIAGED' | 'QUEUED' | 'ASSIGNED' | 'IN_PROGRESS';
+  readonly status: 'SUBMITTED' | 'TRIAGED' | 'QUEUED' | 'ASSIGNED' | 'IN_PROGRESS';
   readonly waitingMinutes: number;
   readonly technician: string | null;
 };
@@ -138,7 +138,7 @@ export const PREVIEW_QUEUE: readonly PreviewQueueRow[] = Object.freeze([
     customer: 'Kestrel Logistics',
     site: 'Depot C',
     priority: 'LOW',
-    status: 'NEW',
+    status: 'SUBMITTED',
     waitingMinutes: 4,
     technician: null,
   },

@@ -69,10 +69,6 @@ export default function HomePage(): React.JSX.Element {
               <ArrowRight />
             </Link>
           </Button>
-          <p className="text-xs text-muted-foreground">
-            Sign-in is not wired up yet — accounts, two-factor and sessions land next. Until then the
-            link will not resolve.
-          </p>
         </div>
 
         {showPreview ? (

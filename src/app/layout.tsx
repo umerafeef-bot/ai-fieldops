@@ -23,8 +23,6 @@ const sans = Inter_Tight({
   subsets: ['latin'],
   display: 'swap',
   variable: '--font-sans',
-  // Loaded as a variable font so weight can be set freely without extra requests.
-  axes: [],
 });
 
 const mono = IBM_Plex_Mono({

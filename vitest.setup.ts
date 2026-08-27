@@ -6,7 +6,7 @@ process.env.DATABASE_URL = 'postgresql://fieldops:fieldops@localhost:5432/fieldo
 process.env.REDIS_URL = 'redis://localhost:6379';
 process.env.AUTH_SECRET = 'test-auth-secret-value-that-is-long-enough-1234567890';
 process.env.APP_URL = 'http://localhost:3000';
-process.env.NODE_ENV = 'test';
+(process.env as Record<string, string | undefined>).NODE_ENV = 'test';
 
 // Optional integrations are explicitly unset rather than merely unmentioned. A stray
 // SMTP_HOST or DIFY_API_KEY in a developer's shell would otherwise flip a capability

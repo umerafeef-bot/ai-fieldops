@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { AppError, clientSafeMessage, type ErrorCode, type FieldErrors } from '../errors';
+import { type AppError, clientSafeMessage, type ErrorCode, type FieldErrors } from '../errors';
 
 /**
  * The wire format for every API route.

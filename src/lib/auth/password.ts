@@ -1,6 +1,6 @@
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { z } from 'zod';
+import { PASSWORD_MAX_LENGTH, passwordSchema } from './password-policy';
 
 const scrypt = promisify(scryptCallback);
 
@@ -36,61 +36,31 @@ const MAX_MEMORY = 96 * 1024 * 1024;
 /**
  * Password policy.
  *
- * Follows NIST SP 800-63B: length is what matters, and mandatory composition
- * rules ("must contain a symbol") measurably push people toward predictable
- * substitutions. So: a real minimum length, no composition theatre, and an
- * upper bound.
- *
- * The 200-character ceiling is a denial-of-service control, not a security
- * theatre limit — every submitted password costs ~100 ms of deliberate CPU work,
- * so unbounded input is a cheap way to exhaust the server.
+ * Defined in `./password-policy`, which has no Node dependencies so the forms can apply
+ * the same rules client-side, and re-exported here so server code has one import for
+ * "everything about passwords". Two of the names are also imported above, because a
+ * re-export creates no local binding and this module validates against them itself.
  */
-export const PASSWORD_MIN_LENGTH = 12;
-export const PASSWORD_MAX_LENGTH = 200;
-
-/**
- * Rejected outright regardless of length. Deliberately short: a token blocklist
- * is worth having, but pretending a hardcoded list is real breach-corpus
- * checking would be dishonest. Wiring up a Have-I-Been-Pwned range query is
- * tracked for Day 2.
- */
-const OBVIOUSLY_WEAK = new Set([
-  'password',
-  'password1',
-  'password123',
-  'passw0rd',
-  '123456789012',
-  'qwertyuiop',
-  'administrator',
-  'letmein12345',
-  'aifieldops',
-  'fieldops123',
-]);
-
-export const passwordSchema = z
-  .string()
-  .min(PASSWORD_MIN_LENGTH, `must be at least ${PASSWORD_MIN_LENGTH} characters`)
-  .max(PASSWORD_MAX_LENGTH, `must be at most ${PASSWORD_MAX_LENGTH} characters`)
-  .refine((value) => value.trim().length >= PASSWORD_MIN_LENGTH, {
-    message: 'cannot be mostly whitespace',
-  })
-  .refine((value) => !OBVIOUSLY_WEAK.has(value.toLowerCase()), {
-    message: 'is too common — choose something less predictable',
-  });
+export {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  type PasswordRequirement,
+  passwordRequirements,
+  passwordSchema,
+} from './password-policy';
 
 function encode(buffer: Buffer): string {
   return buffer.toString('base64url');
 }
 
-async function derive(password: string, salt: Buffer, params: typeof PARAMS): Promise<Buffer> {
-  // Normalising to NFC means a password typed with composed vs decomposed
-  // accents verifies consistently across operating systems.
+async function derive(password: string, salt: Buffer, N: number, r: number, p: number): Promise<Buffer> {
   const normalized = password.normalize('NFC');
 
-  return (await scrypt(normalized, salt, KEY_LENGTH, {
-    N: params.N,
-    r: params.r,
-    p: params.p,
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-explicit-any
+  return (await (scrypt as any)(normalized, salt, KEY_LENGTH, {
+    N,
+    r,
+    p,
     maxmem: MAX_MEMORY,
   })) as Buffer;
 }
@@ -103,12 +73,18 @@ export async function hashPassword(password: string): Promise<string> {
   }
 
   const salt = randomBytes(SALT_LENGTH);
-  const hash = await derive(parsed.data, salt, PARAMS);
+  const hash = await derive(parsed.data, salt, PARAMS.N, PARAMS.r, PARAMS.p);
 
   return [ALGORITHM, PARAMS.N, PARAMS.r, PARAMS.p, encode(salt), encode(hash)].join('$');
 }
 
-type ParsedHash = { params: typeof PARAMS; salt: Buffer; hash: Buffer };
+type ParsedHash = {
+  readonly N: number;
+  readonly r: number;
+  readonly p: number;
+  readonly salt: Buffer;
+  readonly hash: Buffer;
+};
 
 function parseStored(stored: string): ParsedHash | null {
   const parts = stored.split('$');
@@ -123,14 +99,13 @@ function parseStored(stored: string): ParsedHash | null {
   if (!Number.isInteger(N) || !Number.isInteger(r) || !Number.isInteger(p)) return null;
   if (N <= 1 || r < 1 || p < 1) return null;
 
-  // Guard against a hostile stored value demanding absurd memory.
   if (128 * N * r > MAX_MEMORY) return null;
 
   try {
     const salt = Buffer.from(rawSalt ?? '', 'base64url');
     const hash = Buffer.from(rawHash ?? '', 'base64url');
     if (salt.length === 0 || hash.length === 0) return null;
-    return { params: { N, r, p }, salt, hash };
+    return { N, r, p, salt, hash };
   } catch {
     return null;
   }
@@ -150,7 +125,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
   const parsed = parseStored(stored);
   if (!parsed) return false;
 
-  const candidate = await derive(password, parsed.salt, parsed.params);
+  const candidate = await derive(password, parsed.salt, parsed.N, parsed.r, parsed.p);
 
   // Length must match before timingSafeEqual, which throws on differing lengths.
   if (candidate.length !== parsed.hash.length) return false;
@@ -167,7 +142,7 @@ export function needsRehash(stored: string): boolean {
   if (!parsed) return true;
 
   return (
-    parsed.params.N < PARAMS.N || parsed.params.r < PARAMS.r || parsed.params.p < PARAMS.p
+    parsed.N < PARAMS.N || parsed.r < PARAMS.r || parsed.p < PARAMS.p
   );
 }
 

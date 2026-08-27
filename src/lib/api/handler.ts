@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 import type { z } from 'zod';
 import { AppError, payloadTooLargeError, unsupportedMediaTypeError, validationError } from '../errors';
 import { logger as rootLogger, type Logger } from '../logger';
+import { assertSameOrigin } from '../security/origin';
 import { fieldErrorsFromZod, normalizeError } from './normalize-error';
 import { errorResponse } from './response';
 
@@ -14,10 +15,10 @@ import { errorResponse } from './response';
  * code with a logged, correlatable error. Nothing about that is optional per route,
  * because "the one endpoint that forgot to validate" is how these systems break.
  *
- * Responsibilities, in order: assign a request id, guard the body (content type,
- * declared size, actual size), parse params/query/body through Zod, run the
- * handler, and translate anything thrown. Timing and outcome are logged once per
- * request at a single place.
+ * Responsibilities, in order: assign a request id, refuse cross-origin state changes,
+ * guard the body (content type, declared size, actual size), parse params/query/body
+ * through Zod, run the handler, and translate anything thrown. Timing and outcome are
+ * logged once per request at a single place.
  */
 
 /** 1 MiB. Generous for JSON; file uploads go through their own multipart route. */
@@ -46,6 +47,18 @@ export type RouteConfig<TParams, TQuery, TBody> = {
   /** Schema for the JSON body. Its presence is what makes a body required. */
   readonly body?: z.ZodType<TBody>;
   readonly maxBodyBytes?: number;
+  /**
+   * Cross-site request forgery policy. Defaults to `same-origin`.
+   *
+   * On by default and opted out of per route, rather than the reverse. An endpoint that
+   * forgets to opt *in* is silently unprotected and looks fine in review; an endpoint
+   * that writes `csrf: 'exempt'` has to say so in a diff, next to a reason.
+   *
+   * `exempt` is for callers that legitimately are not our origin and authenticate some
+   * other way — a signed webhook, say. It must never be used to quiet a failing
+   * browser request: that failure is the check working.
+   */
+  readonly csrf?: 'same-origin' | 'exempt';
 };
 
 export type RouteHandler<TParams, TQuery, TBody> = (
@@ -112,7 +125,7 @@ async function readJsonBody(request: NextRequest, maxBytes: number): Promise<unk
   }
 
   try {
-    return JSON.parse(raw);
+    return JSON.parse(raw) as unknown;
   } catch {
     throw validationError('The request body was not valid JSON.');
   }
@@ -139,6 +152,10 @@ export function defineRoute<TParams = undefined, TQuery = undefined, TBody = und
     const startedAt = Date.now();
 
     try {
+      // First, and before the body is read: a forged request should be refused without
+      // this process spending work on its payload.
+      if (config.csrf !== 'exempt') assertSameOrigin(request);
+
       const params = config.params
         ? parseWith(config.params, args?.params ?? {}, 'URL')
         : (undefined as TParams);
