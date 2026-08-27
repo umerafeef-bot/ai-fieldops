@@ -35,7 +35,7 @@ export const POST = defineRoute({}, async ({ requestId, request }) => {
     userAgent: actor.userAgent,
   });
 
-  const response = successResponse({ enrolment: result.enrolment });
+  const response = NextResponse.json({ enrolment: result.enrolment });
   response.headers.set('x-request-id', requestId);
   return withSecureHeaders(applyHsts(response, serverEnv.isProduction));
 });

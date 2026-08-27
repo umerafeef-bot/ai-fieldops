@@ -44,8 +44,8 @@ export const POST = defineRoute(
       userAgent: actor.userAgent,
     });
 
-    const response = successResponse({ recoveryCodes: result.recoveryCodes });
-    response.headers.set('x-request-id', requestId);
-    return withSecureHeaders(applyHsts(response, serverEnv.isProduction));
+  const response = NextResponse.json({ recoveryCodes: result.recoveryCodes });
+  response.headers.set('x-request-id', requestId);
+  return withSecureHeaders(applyHsts(response, serverEnv.isProduction));
   },
 );
