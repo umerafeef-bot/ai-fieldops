@@ -59,14 +59,14 @@ export function SignInForm(): React.JSX.Element {
 
       const data = (await res.json()) as SignInResponse;
 
-      if (!res.ok) {
-        setError(data.error?.message ?? 'Something went wrong.');
-        return;
-      }
-
       if (data.requiresTwoFactor) {
         setRequiresTwoFactor(true);
         if (data.sessionId) setSessionId(data.sessionId);
+        return;
+      }
+
+      if (!res.ok) {
+        setError(data.error?.message ?? 'Something went wrong.');
         return;
       }
 
