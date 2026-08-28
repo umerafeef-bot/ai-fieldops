@@ -61,7 +61,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         label: 'Overview',
         href: '/dashboard',
         icon: LayoutDashboard,
-        permission: 'analytics:read',
+        permission: 'request:read',
         primary: true,
         description: 'Today at a glance',
       },

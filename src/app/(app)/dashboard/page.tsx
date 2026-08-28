@@ -4,7 +4,7 @@ import { requireViewerCan } from '@/lib/auth/context';
 import { ROLE_META } from '@/lib/rbac';
 
 export default async function DashboardPage(): Promise<React.JSX.Element> {
-  const viewer = await requireViewerCan('analytics:read');
+  const viewer = await requireViewerCan('request:read');
   const roleMeta = ROLE_META[viewer.role];
 
   return (
