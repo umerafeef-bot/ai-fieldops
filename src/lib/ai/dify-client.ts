@@ -83,7 +83,7 @@ export async function runComplaintAnalysis(
 
   const response = await post<{
     data: { outputs: Record<string, unknown> };
-  }>(`/workflows/${WORKFLOW_IDS.complaintAnalysis}/run`, {
+  }>(`/v1/workflows/${WORKFLOW_IDS.complaintAnalysis}/run`, {
     inputs: {
       title: input.title,
       description: input.description,
@@ -104,7 +104,7 @@ export async function runTechnicianRecommendation(
 
   const response = await post<{
     data: { outputs: Record<string, unknown> };
-  }>(`/workflows/${WORKFLOW_IDS.technicianRecommendation}/run`, {
+  }>(`/v1/workflows/${WORKFLOW_IDS.technicianRecommendation}/run`, {
     inputs: {
       service_request_id: input.serviceRequestId,
       category: input.category,
@@ -127,7 +127,7 @@ export async function runJobSummary(
 
   const response = await post<{
     data: { outputs: Record<string, unknown> };
-  }>(`/workflows/${WORKFLOW_IDS.jobSummary}/run`, {
+  }>(`/v1/workflows/${WORKFLOW_IDS.jobSummary}/run`, {
     inputs: {
       job_id: input.jobId,
       notes: input.notes?.join('\n') ?? '',
@@ -149,7 +149,7 @@ export async function runBusinessAnalyst(
 
   const response = await post<{
     data: { outputs: Record<string, unknown> };
-  }>(`/workflows/${WORKFLOW_IDS.businessAnalyst}/run`, {
+  }>(`/v1/workflows/${WORKFLOW_IDS.businessAnalyst}/run`, {
     inputs: {
       question: input.question,
       date_range: input.context?.dateRange,
