@@ -52,6 +52,11 @@ export const AUDIT_ACTIONS = [
   'auth.two_factor.disabled',
   'auth.recovery_code.used',
   'auth.recovery_codes.regenerated',
+  // --- Day 4: AI workflows ---
+  'ai.complaint_analysis',
+  'ai.technician_recommended',
+  'ai.job_summary',
+  'ai.business_analyst',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
