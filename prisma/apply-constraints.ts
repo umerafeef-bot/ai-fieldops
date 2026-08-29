@@ -1,3 +1,4 @@
+/* eslint-disable no-console */
 /**
  * Applies prisma/sql/001_constraints.sql.
  *

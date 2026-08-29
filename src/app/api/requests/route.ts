@@ -108,7 +108,8 @@ export const POST = defineRoute(
         latitude: data.latitude,
         longitude: data.longitude,
         estimatedDurationMinutes: data.estimatedDurationMinutes,
-        suggestedParts: data.suggestedParts,
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+        suggestedParts: data.suggestedParts ? JSON.parse(JSON.stringify(data.suggestedParts)) : undefined,
         createdById: viewer.id,
       },
     });

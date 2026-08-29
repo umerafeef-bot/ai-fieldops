@@ -2,8 +2,7 @@ import type { Prisma, UserRole } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { serverEnv } from '@/lib/env/server';
-import { writeAuditLog, actorFromViewer, SYSTEM_ACTOR } from '@/lib/security/audit';
-import { requestActorInfo } from '@/lib/security/request-info';
+import { writeAuditLog } from '@/lib/security/audit';
 import {
   runComplaintAnalysis,
   runTechnicianRecommendation,

@@ -1,8 +1,7 @@
 import { PageHeader } from '@/components/layout/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { requireViewerCan } from '@/lib/auth/context';
-import { prisma } from '@/lib/db';
-import { getQueueSnapshot, peekNextWaiting, assignNextWaiting } from '@/lib/queue/service';
+import { getQueueSnapshot, peekNextWaiting } from '@/lib/queue/service';
 
 export default async function DispatchPage(): Promise<React.JSX.Element> {
   const viewer = await requireViewerCan('queue:read');

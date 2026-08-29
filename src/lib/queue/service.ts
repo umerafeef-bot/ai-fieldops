@@ -1,7 +1,5 @@
 import { prisma } from '@/lib/db';
-import { logger } from '@/lib/logger';
-import { serverEnv } from '@/lib/env/server';
-import type { Priority, QueueItemState, ServiceRequestStatus } from '@prisma/client';
+import type { Priority } from '@prisma/client';
 
 // ============================ types =========================================
 
@@ -121,7 +119,7 @@ export async function assignNextWaiting(input: AssignInput): Promise<{ jobId: st
     const sequence = org.jobSequence + 1;
     const reference = `JOB-${String(sequence).padStart(6, '0')}`;
 
-    const job = await tx.job.create({
+    await tx.job.create({
       data: {
         organizationId: input.organizationId,
         serviceRequestId: next.serviceRequestId,

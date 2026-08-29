@@ -1,11 +1,9 @@
-import { z } from 'zod';
-import { NextResponse } from 'next/server';
+import { type z } from 'zod';
 import { defineRoute } from '@/lib/api/handler';
 import { successResponse } from '@/lib/api/response';
 import { withSecureHeaders, applyHsts } from '@/lib/security/headers';
 import { requestActorInfo } from '@/lib/security/request-info';
 import { requireViewerCan } from '@/lib/auth/context';
-import { prisma } from '@/lib/db';
 import { serverEnv } from '@/lib/env/server';
 import { queryBusinessAnalyst } from '@/lib/ai/workflows';
 import { BusinessAnalystInputSchema } from '@/lib/ai/schemas';
@@ -17,9 +15,9 @@ export const POST = defineRoute(
     const actor = requestActorInfo({ headers: request.headers });
 
     if (!serverEnv.features.ai) {
-      const response = NextResponse.json(
+      const response = successResponse(
         { error: { code: 'DEPENDENCY_UNAVAILABLE', message: 'AI business analyst is not configured.' } },
-        { status: 503 },
+        503,
       );
       response.headers.set('x-request-id', requestId);
       return withSecureHeaders(applyHsts(response, serverEnv.isProduction));
@@ -42,9 +40,9 @@ export const POST = defineRoute(
       return withSecureHeaders(applyHsts(response, serverEnv.isProduction));
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Analysis failed.';
-      const response = NextResponse.json(
+      const response = successResponse(
         { error: { code: 'DEPENDENCY_UNAVAILABLE', message } },
-        { status: 503 },
+        503,
       );
       response.headers.set('x-request-id', requestId);
       return withSecureHeaders(applyHsts(response, serverEnv.isProduction));

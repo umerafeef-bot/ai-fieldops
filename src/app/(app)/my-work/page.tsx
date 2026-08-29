@@ -1,6 +1,6 @@
 import { PageHeader } from '@/components/layout/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { requireViewerCan, getViewer } from '@/lib/auth/context';
+import { requireViewerCan } from '@/lib/auth/context';
 import { prisma } from '@/lib/db';
 
 export default async function MyWorkPage(): Promise<React.JSX.Element> {

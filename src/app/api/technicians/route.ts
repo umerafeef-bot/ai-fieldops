@@ -1,4 +1,3 @@
-import { NextResponse } from 'next/server';
 import { defineRoute } from '@/lib/api/handler';
 import { successResponse } from '@/lib/api/response';
 import { withSecureHeaders, applyHsts } from '@/lib/security/headers';
