@@ -50,6 +50,17 @@ const serverEnvSchema = z.object({
   // --- Dify AI orchestration, optional until Day 4 -------------------------
   DIFY_API_URL: emptyToUndefined(originSchema.optional()),
   DIFY_API_KEY: emptyToUndefined(z.string().min(8, 'looks too short to be a real key').optional()),
+  // Per-workflow IDs: each identifies a specific Dify workflow by its UUID.
+  // Obtainable from Dify Dashboard → Workflow → Settings → API Access.
+  DIFY_WORKFLOW_COMPLAINT_ANALYSIS: emptyToUndefined(z.string().optional()),
+  DIFY_WORKFLOW_TECHNICIAN_RECOMMENDATION: emptyToUndefined(z.string().optional()),
+  DIFY_WORKFLOW_JOB_SUMMARY: emptyToUndefined(z.string().optional()),
+  DIFY_WORKFLOW_BUSINESS_ANALYST: emptyToUndefined(z.string().optional()),
+  // Per-workflow API keys: each Udify/Dify app has its own key.
+  DIFY_API_KEY_COMPLAINT_ANALYSIS: emptyToUndefined(z.string().optional()),
+  DIFY_API_KEY_TECHNICIAN_RECOMMENDATION: emptyToUndefined(z.string().optional()),
+  DIFY_API_KEY_JOB_SUMMARY: emptyToUndefined(z.string().optional()),
+  DIFY_API_KEY_BUSINESS_ANALYST: emptyToUndefined(z.string().optional()),
 
   // --- Email, optional until Day 2 -----------------------------------------
   SMTP_HOST: emptyToUndefined(z.string().min(1).optional()),
@@ -83,9 +94,13 @@ const raw = loadServerEnv();
  * Capability flags, derived once. Call sites ask "is email configured?" rather
  * than re-deriving that from four separate variables, so the definition of
  * "configured" cannot drift between features.
- */
-const features = {
-  ai: Boolean(raw.DIFY_API_URL && raw.DIFY_API_KEY),
+ */  const features = {
+  ai: Boolean(raw.DIFY_API_URL && (
+    raw.DIFY_API_KEY_COMPLAINT_ANALYSIS ||
+    raw.DIFY_API_KEY_TECHNICIAN_RECOMMENDATION ||
+    raw.DIFY_API_KEY_JOB_SUMMARY ||
+    raw.DIFY_API_KEY_BUSINESS_ANALYST
+  )),
   email: Boolean(raw.SMTP_HOST && raw.SMTP_PORT && raw.SMTP_FROM),
   webPush: Boolean(raw.VAPID_PRIVATE_KEY && raw.VAPID_SUBJECT),
 } as const;

@@ -207,9 +207,20 @@ export function navItemsFor(role: UserRole): readonly NavItem[] {
 export const MOBILE_NAV_LIMIT = 4;
 
 export function mobileNavItemsFor(role: UserRole): readonly NavItem[] {
-  return navItemsFor(role)
+  const items = navItemsFor(role)
     .filter((item) => item.primary === true)
     .slice(0, MOBILE_NAV_LIMIT);
+
+  // Technicians are the mobile-first users: their own work list is the
+  // primary screen and must appear first in the bottom bar.
+  if (role === 'TECHNICIAN') {
+    const myWork = items.find((item) => item.href === '/my-work');
+    if (myWork && items[0]?.href !== '/my-work') {
+      return [myWork, ...items.filter((item) => item.href !== '/my-work')];
+    }
+  }
+
+  return items;
 }
 
 /**

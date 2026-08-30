@@ -212,7 +212,9 @@ describe('totpAuthUri', () => {
     // Older apps read the label, newer ones the parameter. Omitting either gives
     // entries that all display as "Unknown".
     expect(uri).toContain(encodeURIComponent('AI FieldOps:lena@northwind.test'));
-    expect(uri).toContain(`issuer=${encodeURIComponent('AI FieldOps')}`);
+    // URLSearchParams encodes spaces as + in query strings (application/x-www-form-urlencoded),
+    // which is valid per the URL spec. Authenticator apps handle both forms.
+    expect(uri).toContain('issuer=AI+FieldOps');
   });
 
   it('escapes the label as a path segment, not as a form field', () => {

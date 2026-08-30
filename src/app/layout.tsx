@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { IBM_Plex_Mono, Inter_Tight } from 'next/font/google';
 import { ThemeProvider } from '@/components/theme-provider';
-import { SyncStatusProvider } from '@/components/domain/sync-status';
+import { SyncProvider } from '@/lib/offline/sync-provider';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/toaster';
 import '@/styles/globals.css';
@@ -40,10 +40,9 @@ export const metadata: Metadata = {
   description:
     'Field service operations: intake, triage, a deterministic dispatch queue, and offline-capable work for technicians.',
   applicationName: 'AI FieldOps',
-  // Blocks search indexing wholesale. This is an internal operations tool, and the
-  // sign-in page appearing in results serves nobody.
   robots: { index: false, follow: false },
   formatDetection: { telephone: false },
+  manifest: '/manifest.json',
 };
 
 export const viewport: Viewport = {
@@ -72,10 +71,22 @@ export default function RootLayout({ children }: { children: React.ReactNode }):
         </a>
         <ThemeProvider>
           <TooltipProvider delayDuration={300}>
-            <SyncStatusProvider>{children}</SyncStatusProvider>
+            <SyncProvider>{children}</SyncProvider>
           </TooltipProvider>
           <Toaster />
         </ThemeProvider>
+        {/* Register service worker for PWA offline support. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              if ('serviceWorker' in navigator) {
+                window.addEventListener('load', () => {
+                  navigator.serviceWorker.register('/sw.js').catch(() => {});
+                });
+              }
+            `,
+          }}
+        />
       </body>
     </html>
   );

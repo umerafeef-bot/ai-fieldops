@@ -19,15 +19,15 @@ export interface DifyRunOptions {
 // ============================ client ========================================
 
 const DIFY_API_BASE = serverEnv.DIFY_API_URL?.replace(/\/$/, '');
-const DIFY_API_KEY = serverEnv.DIFY_API_KEY;
+const _DIFY_API_KEY = serverEnv.DIFY_API_KEY;
 
 function assertConfigured(): void {
-  if (!DIFY_API_BASE || !DIFY_API_KEY) {
+  if (!DIFY_API_BASE) {
     throw dependencyUnavailableError('Dify', new Error('Dify is not configured'));
   }
 }
 
-async function post<T>(path: string, body: Record<string, unknown>, timeoutMs = 30000): Promise<T> {
+async function post<T>(path: string, body: Record<string, unknown>, apiKey: string, timeoutMs = 30000): Promise<T> {
   assertConfigured();
 
   const controller = new AbortController();
@@ -38,7 +38,7 @@ async function post<T>(path: string, body: Record<string, unknown>, timeoutMs = 
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${DIFY_API_KEY}`,
+        Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(body),
       signal: controller.signal,
@@ -64,6 +64,14 @@ const WORKFLOW_IDS = {
   businessAnalyst: process.env.DIFY_WORKFLOW_BUSINESS_ANALYST ?? '',
 } as const;
 
+/** Per-workflow API keys - each Udify/Dify app has its own key. */
+const WORKFLOW_API_KEYS = {
+  complaintAnalysis: serverEnv.DIFY_API_KEY_COMPLAINT_ANALYSIS ?? '',
+  technicianRecommendation: serverEnv.DIFY_API_KEY_TECHNICIAN_RECOMMENDATION ?? '',
+  jobSummary: serverEnv.DIFY_API_KEY_JOB_SUMMARY ?? '',
+  businessAnalyst: serverEnv.DIFY_API_KEY_BUSINESS_ANALYST ?? '',
+} as const;
+
 function assertWorkflowConfigured(name: keyof typeof WORKFLOW_IDS): void {
   if (!WORKFLOW_IDS[name]) {
     throw dependencyUnavailableError(
@@ -83,7 +91,7 @@ export async function runComplaintAnalysis(
 
   const response = await post<{
     data: { outputs: Record<string, unknown> };
-  }>(`/v1/workflows/${WORKFLOW_IDS.complaintAnalysis}/run`, {
+  }>(`/v1/workflows/run`, {
     inputs: {
       title: input.title,
       description: input.description,
@@ -91,7 +99,8 @@ export async function runComplaintAnalysis(
     },
     response_mode: 'blocking',
     timeout: options.timeoutMs,
-  });
+    user: 'ai-fieldops-system',
+  }, WORKFLOW_API_KEYS.complaintAnalysis);
 
   return validateComplaintAnalysis(response.data.outputs);
 }
@@ -104,17 +113,18 @@ export async function runTechnicianRecommendation(
 
   const response = await post<{
     data: { outputs: Record<string, unknown> };
-  }>(`/v1/workflows/${WORKFLOW_IDS.technicianRecommendation}/run`, {
+  }>(`/v1/workflows/run`, {
     inputs: {
       service_request_id: input.serviceRequestId,
       category: input.category,
-      required_skills: input.requiredSkills,
+      required_skills: input.requiredSkills?.join(', ') ?? '',
       estimated_duration_minutes: input.estimatedDurationMinutes,
       location: input.location,
     },
     response_mode: 'blocking',
     timeout: options.timeoutMs,
-  });
+    user: 'ai-fieldops-system',
+  }, WORKFLOW_API_KEYS.technicianRecommendation);
 
   return validateTechnicianRecommendation(response.data.outputs);
 }
@@ -127,7 +137,7 @@ export async function runJobSummary(
 
   const response = await post<{
     data: { outputs: Record<string, unknown> };
-  }>(`/v1/workflows/${WORKFLOW_IDS.jobSummary}/run`, {
+  }>(`/v1/workflows/run`, {
     inputs: {
       job_id: input.jobId,
       notes: input.notes?.join('\n') ?? '',
@@ -136,7 +146,8 @@ export async function runJobSummary(
     },
     response_mode: 'blocking',
     timeout: options.timeoutMs,
-  });
+    user: 'ai-fieldops-system',
+  }, WORKFLOW_API_KEYS.jobSummary);
 
   return validateJobSummary(response.data.outputs);
 }
@@ -149,7 +160,7 @@ export async function runBusinessAnalyst(
 
   const response = await post<{
     data: { outputs: Record<string, unknown> };
-  }>(`/v1/workflows/${WORKFLOW_IDS.businessAnalyst}/run`, {
+  }>(`/v1/workflows/run`, {
     inputs: {
       question: input.question,
       date_range: input.context?.dateRange,
@@ -158,7 +169,8 @@ export async function runBusinessAnalyst(
     },
     response_mode: 'blocking',
     timeout: options.timeoutMs,
-  });
+    user: 'ai-fieldops-system',
+  }, WORKFLOW_API_KEYS.businessAnalyst);
 
   return validateBusinessAnalyst(response.data.outputs);
 }

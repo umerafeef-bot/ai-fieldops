@@ -78,6 +78,7 @@
     ".next/",
     "coverage/",
     "next-env.d.ts",
-    "src/generated/"
+    "src/generated/",
+    "public/sw.js"
   ]
 }

@@ -5,6 +5,7 @@ import { Breadcrumbs } from './breadcrumbs';
 import { MobileMenu } from './mobile-menu';
 import { UserMenu } from './user-menu';
 import { SyncStatusIndicator } from '@/components/domain/sync-status';
+import { NotificationBell } from '@/components/domain/notification-bell';
 import { ThemeToggle } from '@/components/theme-toggle';
 import type { Viewer } from '@/lib/auth/viewer';
 
@@ -23,6 +24,7 @@ export function Topbar({ viewer, pathname }: { viewer: Viewer; pathname: string 
       <Breadcrumbs viewer={viewer} pathname={pathname} className="flex-1" />
       <div className="ml-auto flex items-center gap-1 tablet:gap-2">
         <SyncStatusIndicator className="tablet:hidden" compact />
+        <NotificationBell />
         <ThemeToggle />
         <UserMenu viewer={viewer} />
       </div>

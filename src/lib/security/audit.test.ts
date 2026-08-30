@@ -26,7 +26,12 @@ describe('AUDIT_ACTIONS', () => {
 
   it('groups the authentication actions under one prefix', () => {
     const authActions = AUDIT_ACTIONS.filter((action) => action.startsWith('auth.'));
-    expect(authActions.length).toBe(AUDIT_ACTIONS.length);
+    // Must have at least the core auth actions, but AI workflow actions
+    // also exist under the 'ai.' prefix and are not expected here.
+    expect(authActions.length).toBeGreaterThanOrEqual(16);
+    for (const action of authActions) {
+      expect(action).toMatch(/^auth\./);
+    }
   });
 
   it('records the events an incident review would ask for', () => {

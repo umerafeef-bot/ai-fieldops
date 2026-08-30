@@ -97,7 +97,7 @@ export const JOB_STATUS_META = {
   },
   IN_PROGRESS: {
     label: 'On site',
-    description: 'Work is under way.',
+    description: 'Work is in progress on site.',
     tone: 'info',
     terminal: false,
   },

@@ -59,7 +59,11 @@ describe('comparePriority', () => {
   it('is antisymmetric', () => {
     for (const a of PRIORITY_ORDER) {
       for (const b of PRIORITY_ORDER) {
-        expect(Math.sign(comparePriority(a, b))).toBe(-Math.sign(comparePriority(b, a)));
+        const ab = comparePriority(a, b);
+        const ba = comparePriority(b, a);
+        // When equal, both are 0; when unequal, one is positive and the other negative.
+        expect(ab === 0 && ba === 0).toBe(a === b);
+        if (ab !== 0) expect(Math.sign(ab)).toBe(-Math.sign(ba));
       }
     }
   });

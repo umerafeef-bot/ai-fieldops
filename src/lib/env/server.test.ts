@@ -111,6 +111,30 @@ describe('optional integrations', () => {
     ).toBe(true);
   });
 
+  it('accepts Dify workflow IDs as optional strings', () => {
+    const result = parse({
+      DIFY_API_URL: 'http://localhost/v1',
+      DIFY_API_KEY: 'app-1234567890',
+      DIFY_WORKFLOW_COMPLAINT_ANALYSIS: 'wf-aaa',
+      DIFY_WORKFLOW_TECHNICIAN_RECOMMENDATION: 'wf-bbb',
+      DIFY_WORKFLOW_JOB_SUMMARY: 'wf-ccc',
+      DIFY_WORKFLOW_BUSINESS_ANALYST: 'wf-ddd',
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('treats empty workflow IDs as absent', () => {
+    const result = parse({
+      DIFY_WORKFLOW_COMPLAINT_ANALYSIS: '',
+      DIFY_WORKFLOW_TECHNICIAN_RECOMMENDATION: '  ',
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.DIFY_WORKFLOW_COMPLAINT_ANALYSIS).toBeUndefined();
+      expect(result.data.DIFY_WORKFLOW_TECHNICIAN_RECOMMENDATION).toBeUndefined();
+    }
+  });
+
   it('coerces a port from the string a shell always gives us', () => {
     const result = parse({ SMTP_PORT: '1025' });
     expect(result.success).toBe(true);
@@ -131,6 +155,24 @@ describe('the loaded singleton', () => {
 
   it('is frozen, so nothing can reconfigure the process at runtime', () => {
     expect(Object.isFrozen(serverEnv)).toBe(true);
+  });
+
+  it('includes workflow IDs in the parsed schema when provided', () => {
+    // emptyToUndefined strips absent values, so the keys are not on the
+    // frozen singleton when the env vars are deleted. Test the schema instead.
+    const result = parse({
+      DIFY_WORKFLOW_COMPLAINT_ANALYSIS: 'wf-aaa',
+      DIFY_WORKFLOW_TECHNICIAN_RECOMMENDATION: 'wf-bbb',
+      DIFY_WORKFLOW_JOB_SUMMARY: 'wf-ccc',
+      DIFY_WORKFLOW_BUSINESS_ANALYST: 'wf-ddd',
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.DIFY_WORKFLOW_COMPLAINT_ANALYSIS).toBe('wf-aaa');
+      expect(result.data.DIFY_WORKFLOW_TECHNICIAN_RECOMMENDATION).toBe('wf-bbb');
+      expect(result.data.DIFY_WORKFLOW_JOB_SUMMARY).toBe('wf-ccc');
+      expect(result.data.DIFY_WORKFLOW_BUSINESS_ANALYST).toBe('wf-ddd');
+    }
   });
 });
 

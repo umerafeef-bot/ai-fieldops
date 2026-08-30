@@ -307,7 +307,7 @@ describe('enforceRateLimit', () => {
 
     await expect(enforceRateLimit('auth:two-factor', 'user-1', { store })).rejects.toMatchObject({
       code: 'RATE_LIMITED',
-      status: 429,
+      httpStatus: 429,
       retryAfterSeconds: windowSeconds,
     });
   });
