@@ -1,7 +1,11 @@
+import Link from 'next/link';
 import { PageHeader } from '@/components/layout/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PriorityBadge } from '@/components/domain/priority-badge';
+import { StatusBadge } from '@/components/domain/status-badge';
 import { requireViewerCan } from '@/lib/auth/context';
 import { prisma } from '@/lib/db';
+import { SERVICE_REQUEST_STATUS_META } from '@/lib/domain/status';
 
 export default async function RequestsPage(): Promise<React.JSX.Element> {
   const viewer = await requireViewerCan('request:read');
@@ -37,15 +41,21 @@ export default async function RequestsPage(): Promise<React.JSX.Element> {
           ) : (
             <div className="flex flex-col gap-4">
               {requests.map((req) => (
-                <div key={req.id} className="flex flex-col gap-1 border-b border-border pb-3 last:border-0 last:pb-0">
+                <Link
+                  key={req.id}
+                  href={`/requests/${req.id}`}
+                  className="flex flex-col gap-1 border-b border-border pb-3 transition-colors hover:bg-accent/50 rounded-sm px-1 -mx-1 last:border-0 last:pb-0"
+                >
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium">{req.reference}</span>
-                    <span className="text-xs text-muted-foreground">{req.priority}</span>
-                    <span className="text-xs text-muted-foreground">{req.status}</span>
+                    <PriorityBadge priority={req.priority} />
+                    <StatusBadge meta={SERVICE_REQUEST_STATUS_META[req.status]} />
                   </div>
                   <p className="text-sm">{req.title}</p>
-                  <p className="text-xs text-muted-foreground">{req.customer.name} · {req.customer.companyName}</p>
-                </div>
+                  <p className="text-xs text-muted-foreground">
+                    {req.customer.name} · {req.customer.companyName}
+                  </p>
+                </Link>
               ))}
             </div>
           )}

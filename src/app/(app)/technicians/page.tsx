@@ -1,7 +1,10 @@
+import Link from 'next/link';
 import { PageHeader } from '@/components/layout/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 import { requireViewerCan } from '@/lib/auth/context';
 import { prisma } from '@/lib/db';
+import { TECHNICIAN_AVAILABILITY_META } from '@/lib/domain/status';
 
 export default async function TechniciansPage(): Promise<React.JSX.Element> {
   const viewer = await requireViewerCan('technician:read');
@@ -46,17 +49,27 @@ export default async function TechniciansPage(): Promise<React.JSX.Element> {
             <p className="text-sm text-muted-foreground">No technicians yet.</p>
           ) : (
             <div className="flex flex-col gap-4">
-              {technicians.map((tech) => (
-                <div key={tech.id} className="flex flex-col gap-1 border-b border-border pb-3 last:border-0 last:pb-0">
-                  <p className="text-sm font-medium">{tech.user.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {tech.user.email} · {tech.availability} · {tech.maxConcurrentJobs} max jobs
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Skills: {tech.skills.map((s) => s.skill.name).join(', ') || 'None'}
-                  </p>
-                </div>
-              ))}
+              {technicians.map((tech) => {
+                const avail = TECHNICIAN_AVAILABILITY_META[tech.availability];
+                return (
+                  <Link
+                    key={tech.id}
+                    href={`/technicians/${tech.id}`}
+                    className="flex flex-col gap-1 border-b border-border pb-3 transition-colors hover:bg-accent/50 rounded-sm px-1 -mx-1 last:border-0 last:pb-0"
+                  >
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-medium">{tech.user.name}</p>
+                      <Badge variant={avail.tone}>{avail.label}</Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {tech.user.email} · Max {tech.maxConcurrentJobs} concurrent jobs
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Skills: {tech.skills.map((s) => s.skill.name).join(', ') || 'None'}
+                    </p>
+                  </Link>
+                );
+              })}
             </div>
           )}
         </CardContent>

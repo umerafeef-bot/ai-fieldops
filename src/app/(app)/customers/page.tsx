@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { PageHeader } from '@/components/layout/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { requireViewerCan } from '@/lib/auth/context';
@@ -33,7 +34,11 @@ export default async function CustomersPage(): Promise<React.JSX.Element> {
           ) : (
             <div className="flex flex-col gap-4">
               {customers.map((customer) => (
-                <div key={customer.id} className="flex flex-col gap-1 border-b border-border pb-3 last:border-0 last:pb-0">
+                <Link
+                  key={customer.id}
+                  href={`/customers/${customer.id}`}
+                  className="flex flex-col gap-1 border-b border-border pb-3 transition-colors hover:bg-accent/50 rounded-sm px-1 -mx-1 last:border-0 last:pb-0"
+                >
                   <p className="text-sm font-medium">{customer.name}</p>
                   <p className="text-xs text-muted-foreground">
                     {customer.companyName} · {customer.email} · {customer.phone}
@@ -41,7 +46,7 @@ export default async function CustomersPage(): Promise<React.JSX.Element> {
                   <p className="text-xs text-muted-foreground">
                     {customer.city}, {customer.region}
                   </p>
-                </div>
+                </Link>
               ))}
             </div>
           )}
