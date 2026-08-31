@@ -14,6 +14,7 @@ type AnalysisOutput = {
   suggestedParts?: string[];
   confidence?: number;
   reasoning?: string;
+  answer?: string;
 };
 
 type AnalysisResult = {
@@ -27,7 +28,14 @@ type ApiResponse = {
   error?: { message: string };
 };
 
-export function AnalyzeRequestButton({ requestId }: { requestId: string }) {
+type Props = {
+  requestId: string;
+  title: string;
+  description: string;
+  customerName?: string;
+};
+
+export function AnalyzeRequestButton({ requestId, title, description, customerName }: Props) {
   const [loading, setLoading] = React.useState(false);
   const [result, setResult] = React.useState<AnalysisResult | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -41,6 +49,7 @@ export function AnalyzeRequestButton({ requestId }: { requestId: string }) {
       const res = await fetch(`/api/ai/requests/${requestId}/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, description, customerName }),
       });
       const data = (await res.json()) as ApiResponse;
       if (data.ok) {
@@ -54,6 +63,8 @@ export function AnalyzeRequestButton({ requestId }: { requestId: string }) {
       setLoading(false);
     }
   }
+
+  const hasStructuredFields = result?.output && (result.output.priority || result.output.category);
 
   return (
     <>
@@ -78,56 +89,53 @@ export function AnalyzeRequestButton({ requestId }: { requestId: string }) {
               {error}
             </div>
           )}
-          {result && (
+          {result && !loading && (
             <div className="flex flex-col gap-4">
-              <div className="flex flex-wrap gap-2">
-                {result.output.priority && (
-                  <Badge variant={result.output.priority === 'CRITICAL' || result.output.priority === 'URGENT' ? 'danger' : 'info'}>
-                    {result.output.priority}
-                  </Badge>
-                )}
-                {result.output.category && (
-                  <Badge variant="outline">{result.output.category}</Badge>
-                )}
-                {result.output.confidence != null && (
-                  <Badge variant="neutral">{Math.round(result.output.confidence * 100)}% confidence</Badge>
-                )}
-              </div>
-
-              {result.output.requiredSkills && result.output.requiredSkills.length > 0 && (
-                <div className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-muted-foreground">Required skills</span>
-                  <div className="flex flex-wrap gap-1">
-                    {result.output.requiredSkills.map((skill) => (
-                      <Badge key={skill} variant="info">{skill}</Badge>
-                    ))}
+              {hasStructuredFields && (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    {result.output.priority && (
+                      <Badge variant={result.output.priority === 'CRITICAL' || result.output.priority === 'URGENT' ? 'danger' : 'info'}>
+                        {result.output.priority}
+                      </Badge>
+                    )}
+                    {result.output.category && (
+                      <Badge variant="outline">{result.output.category}</Badge>
+                    )}
+                    {result.output.confidence != null && (
+                      <Badge variant="neutral">{Math.round(result.output.confidence * 100)}% confidence</Badge>
+                    )}
                   </div>
-                </div>
+                  {result.output.requiredSkills && result.output.requiredSkills.length > 0 && (
+                    <div className="flex flex-col gap-1">
+                      <span className="text-xs font-medium text-muted-foreground">Required skills</span>
+                      <div className="flex flex-wrap gap-1">
+                        {result.output.requiredSkills.map((skill) => (
+                          <Badge key={skill} variant="info">{skill}</Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {result.output.estimatedDurationMinutes && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-muted-foreground">Est. duration:</span>
+                      <span className="text-sm font-medium">{result.output.estimatedDurationMinutes} min</span>
+                    </div>
+                  )}
+                  {result.output.reasoning && (
+                    <div className="flex flex-col gap-1">
+                      <span className="text-xs font-medium text-muted-foreground">Reasoning</span>
+                      <p className="text-sm text-muted-foreground">{result.output.reasoning}</p>
+                    </div>
+                  )}
+                </>
               )}
-
-              {result.output.estimatedDurationMinutes && (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">Est. duration:</span>
-                  <span className="text-sm font-medium">{result.output.estimatedDurationMinutes} min</span>
-                </div>
-              )}
-
-              {result.output.suggestedParts && result.output.suggestedParts.length > 0 && (
-                <div className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-muted-foreground">Suggested parts</span>
-                  <div className="flex flex-wrap gap-1">
-                    {result.output.suggestedParts.map((part) => (
-                      <Badge key={part} variant="neutral">{part}</Badge>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {result.output.reasoning && (
-                <div className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-muted-foreground">Reasoning</span>
-                  <p className="text-sm text-muted-foreground">{result.output.reasoning}</p>
-                </div>
+              {!hasStructuredFields && (
+                <pre className="whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">
+                  {result.output.answer
+                    ? String(result.output.answer)
+                    : JSON.stringify(result.output, null, 2)}
+                </pre>
               )}
             </div>
           )}

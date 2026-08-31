@@ -26,7 +26,14 @@ type ApiResponse = {
   error?: { message: string };
 };
 
-export function SummaryButton({ jobId }: { jobId: string }) {
+type Props = {
+  jobId: string;
+  notes?: string[];
+  parts?: string[];
+  resolutionNotes?: string;
+};
+
+export function SummaryButton({ jobId, notes, parts, resolutionNotes }: Props) {
   const [loading, setLoading] = React.useState(false);
   const [result, setResult] = React.useState<SummaryResult | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -40,6 +47,7 @@ export function SummaryButton({ jobId }: { jobId: string }) {
       const res = await fetch(`/api/ai/jobs/${jobId}/summary`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jobId, notes, parts, resolutionNotes }),
       });
       const data = (await res.json()) as ApiResponse;
       if (data.ok) {

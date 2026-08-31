@@ -73,8 +73,8 @@ export default async function RequestDetailPage({
             <Button variant="outline" size="sm" asChild>
               <Link href="/requests">Back to requests</Link>
             </Button>
-            <AnalyzeRequestButton requestId={request.id} />
-            <RecommendTechnicianButton requestId={request.id} />
+            <AnalyzeRequestButton requestId={request.id} title={request.title} description={request.description} customerName={request.customer.name} />
+            <RecommendTechnicianButton requestId={request.id} category={request.category} requiredSkills={request.requiredSkills.map((rs) => rs.skill.name)} estimatedDurationMinutes={request.estimatedDurationMinutes} />
           </div>
         }
       />

@@ -124,7 +124,7 @@ export default async function JobDetailPage({
             <Button variant="outline" size="sm" asChild>
               <Link href={`/requests/${job.serviceRequest.id}`}>View request</Link>
             </Button>
-            <SummaryButton jobId={job.id} />
+            <SummaryButton jobId={job.id} notes={notes.map((n) => n.body)} parts={parts.map((p) => `${p.name} x${p.quantity}`)} resolutionNotes={job.resolutionNotes ?? undefined} />
           </div>
         }
       />

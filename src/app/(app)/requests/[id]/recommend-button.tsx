@@ -30,7 +30,14 @@ type ApiResponse = {
   error?: { message: string };
 };
 
-export function RecommendTechnicianButton({ requestId }: { requestId: string }) {
+type Props = {
+  requestId: string;
+  category?: string | null;
+  requiredSkills?: string[];
+  estimatedDurationMinutes?: number | null;
+};
+
+export function RecommendTechnicianButton({ requestId, category, requiredSkills, estimatedDurationMinutes }: Props) {
   const [loading, setLoading] = React.useState(false);
   const [result, setResult] = React.useState<RecommendResult | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -44,6 +51,12 @@ export function RecommendTechnicianButton({ requestId }: { requestId: string }) 
       const res = await fetch(`/api/ai/requests/${requestId}/recommend`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          serviceRequestId: requestId,
+          category: category ?? undefined,
+          requiredSkills: requiredSkills ?? undefined,
+          estimatedDurationMinutes: estimatedDurationMinutes ?? undefined,
+        }),
       });
       const data = (await res.json()) as ApiResponse;
       if (data.ok) {

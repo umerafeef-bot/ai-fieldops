@@ -76,6 +76,7 @@ export function BusinessAnalystChat() {
       const res = await fetch('/api/ai/business-analyst', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question: q }),
       });
       const data = (await res.json()) as ApiResponse;
 
