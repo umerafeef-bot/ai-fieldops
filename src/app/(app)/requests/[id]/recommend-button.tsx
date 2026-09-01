@@ -17,6 +17,7 @@ type RecommendOutput = {
   candidates: Candidate[];
   recommendedTechnicianId?: string;
   reasoning?: string;
+  answer?: string;
 };
 
 type RecommendResult = {
@@ -101,7 +102,14 @@ export function RecommendTechnicianButton({ requestId, category, requiredSkills,
               )}
 
               {result.output.candidates.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No suitable technicians found.</p>
+                <div className="flex flex-col gap-2">
+                  {result.output.answer && (
+                    <pre className="whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">{result.output.answer}</pre>
+                  )}
+                  {!result.output.answer && (
+                    <p className="text-sm text-muted-foreground">No suitable technicians found.</p>
+                  )}
+                </div>
               ) : (
                 <div className="flex flex-col gap-3">
                   {result.output.candidates.map((candidate) => (

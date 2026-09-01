@@ -54,9 +54,10 @@ export const TechnicianRecommendationOutputSchema = z.object({
       score: z.number().min(0).max(1),
       reasons: z.array(z.string()),
     }),
-  ),
+  ).optional().default([]),
   recommendedTechnicianId: z.string().optional(),
   reasoning: z.string().optional(),
+  answer: z.string().optional(),
 });
 
 export type TechnicianRecommendationOutput = z.infer<typeof TechnicianRecommendationOutputSchema>;
@@ -100,6 +101,7 @@ export const BusinessAnalystInputSchema = z.object({
       technicianId: z.string().optional(),
     })
     .optional(),
+  dataContext: z.string().optional(),
 });
 
 export type BusinessAnalystInput = z.infer<typeof BusinessAnalystInputSchema>;

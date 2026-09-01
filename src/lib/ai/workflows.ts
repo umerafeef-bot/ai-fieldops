@@ -222,8 +222,12 @@ export async function queryBusinessAnalyst(
     throw new Error('AI is not configured');
   }
 
+  // Fetch real operational data and merge into the question so Dify only needs one input variable
+  const dataContext = await buildBusinessContext(organizationId);
+  const combinedQuestion = `Operational Data:\n${dataContext}\n\nQuestion: ${input.question}`;
+
   try {
-    const output = await runBusinessAnalyst(input);
+    const output = await runBusinessAnalyst({ ...input, question: combinedQuestion });
     await prisma.aiAnalysis.update({
       where: { id: analysis.id },
       data: {
@@ -282,4 +286,101 @@ async function markFailed(id: string, cause: unknown): Promise<void> {
     data: { status: 'FAILED', validationErrors: [message] },
   });
   logger.error('AI workflow failed', cause, { analysisId: id });
+}
+
+// ============================ business context builder =====================
+
+/**
+ * Gathers real operational data from the database so the Business Analyst AI
+ * has actual metrics to reason about, rather than answering blind.
+ */
+async function buildBusinessContext(organizationId: string): Promise<string> {
+  const now = new Date();
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+  const [
+    totalRequests,
+    requestsLast30d,
+    requestsByPriority,
+    requestsByStatus,
+    requestsByCategory,
+    totalJobs,
+    jobsByStatus,
+    completedJobsWithTiming,
+    activeTechnicians,
+    totalTechnicians,
+    totalCustomers,
+    recentFeedback,
+  ] = await Promise.all([
+    prisma.serviceRequest.count({ where: { organizationId } }),
+    prisma.serviceRequest.count({ where: { organizationId, submittedAt: { gte: thirtyDaysAgo } } }),
+    prisma.serviceRequest.groupBy({ by: ['priority'], where: { organizationId }, _count: true }),
+    prisma.serviceRequest.groupBy({ by: ['status'], where: { organizationId }, _count: true }),
+    prisma.serviceRequest.groupBy({
+      by: ['category'],
+      where: { organizationId, category: { not: null } },
+      _count: true,
+    }),
+    prisma.job.count({ where: { organizationId } }),
+    prisma.job.groupBy({ by: ['status'], where: { organizationId }, _count: true }),
+    prisma.job.findMany({
+      where: { organizationId, status: 'COMPLETED', startedAt: { not: null }, completedAt: { not: null } },
+      select: { startedAt: true, completedAt: true, workedMinutes: true },
+      take: 50,
+    }),
+    prisma.technician.count({ where: { organizationId, availability: 'AVAILABLE', archivedAt: null } }),
+    prisma.technician.count({ where: { organizationId, archivedAt: null } }),
+    prisma.customer.count({ where: { organizationId, archivedAt: null } }),
+    prisma.feedback.findMany({ where: { organizationId }, select: { rating: true }, take: 50 }),
+  ]);
+
+  const completedCount = jobsByStatus.find((s) => s.status === 'COMPLETED')?._count ?? 0;
+  const pendingCount = jobsByStatus.find((s) => s.status === 'PENDING')?._count ?? 0;
+  const inProgressCount = jobsByStatus.reduce((sum, s) => {
+    if (['ACCEPTED', 'TRAVELING', 'IN_PROGRESS', 'PAUSED'].includes(s.status)) return sum + s._count;
+    return sum;
+  }, 0);
+
+  const urgentCount = requestsByPriority.reduce((sum, p) => {
+    if (['CRITICAL', 'URGENT'].includes(p.priority)) return sum + p._count;
+    return sum;
+  }, 0);
+
+  const avgResolutionHours =
+    completedJobsWithTiming.length > 0
+      ? completedJobsWithTiming.reduce((sum, j) => {
+          return sum + (j.completedAt!.getTime() - j.startedAt!.getTime());
+        }, 0) /
+        completedJobsWithTiming.length /
+        (1000 * 60 * 60)
+      : 0;
+
+  const avgRating =
+    recentFeedback.length > 0
+      ? recentFeedback.reduce((sum, f) => sum + f.rating, 0) / recentFeedback.length
+      : 0;
+
+  const priorityBreakdown = requestsByPriority.map((p) => `${p.priority}: ${p._count}`).join(', ');
+  const statusBreakdown = requestsByStatus.map((s) => `${s.status}: ${s._count}`).join(', ');
+  const categoryBreakdown = requestsByCategory.map((c) => `${c.category}: ${c._count}`).join(', ');
+  const jobStatusBreakdown = jobsByStatus.map((s) => `${s.status}: ${s._count}`).join(', ');
+
+  return [
+    `ORGANIZATION DATA SUMMARY (as of ${now.toISOString().split('T')[0]}):`,
+    '',
+    `Service Requests: ${totalRequests} total, ${requestsLast30d} in last 30 days`,
+    `  Priority: ${priorityBreakdown || 'none'}`,
+    `  Status: ${statusBreakdown || 'none'}`,
+    `  Categories: ${categoryBreakdown || 'none'}`,
+    `  Urgent/Critical: ${urgentCount}`,
+    '',
+    `Jobs: ${totalJobs} total`,
+    `  Status: ${jobStatusBreakdown || 'none'}`,
+    `  Completed: ${completedCount}, Pending: ${pendingCount}, In Progress: ${inProgressCount}`,
+    `  Avg resolution time: ${Math.round(avgResolutionHours * 10) / 10} hours`,
+    '',
+    `Technicians: ${totalTechnicians} total, ${activeTechnicians} currently available`,
+    `Customers: ${totalCustomers}`,
+    `Avg customer rating: ${avgRating > 0 ? `${Math.round(avgRating * 10) / 10}/5` : 'no feedback yet'}`,
+  ].join('\n');
 }

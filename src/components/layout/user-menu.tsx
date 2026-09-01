@@ -26,6 +26,18 @@ import { cn } from '@/lib/utils';
  * confusing enough without having to guess what you are.
  */
 export function UserMenu({ viewer, className }: { viewer: Viewer; className?: string }): React.JSX.Element {
+  const [signingOut, setSigningOut] = React.useState(false);
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    try {
+      await fetch('/api/auth/sign-out', { method: 'POST' });
+    } catch {
+      // ignore — we redirect regardless
+    }
+    window.location.href = '/';
+  }
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -70,13 +82,9 @@ export function UserMenu({ viewer, className }: { viewer: Viewer; className?: st
         <DropdownMenuSeparator />
         {/* Sign-out is a POST to a route handler, added with authentication on Day 2.
             A GET link would let any page log the user out with an image tag. */}
-        <DropdownMenuItem asChild>
-          <form action="/api/auth/sign-out" method="post" className="contents">
-            <button type="submit" className="flex w-full items-center gap-2 text-left">
-              <LogOut />
-              Sign out
-            </button>
-          </form>
+        <DropdownMenuItem onClick={handleSignOut} disabled={signingOut}>
+          <LogOut />
+          {signingOut ? 'Signing out…' : 'Sign out'}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

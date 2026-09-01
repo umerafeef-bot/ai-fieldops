@@ -163,9 +163,6 @@ export async function runBusinessAnalyst(
   }>(`/v1/workflows/run`, {
     inputs: {
       question: input.question,
-      date_range: input.context?.dateRange,
-      priority: input.context?.priority,
-      technician_id: input.context?.technicianId,
     },
     response_mode: 'blocking',
     timeout: options.timeoutMs,
@@ -177,8 +174,30 @@ export async function runBusinessAnalyst(
 
 // ============================ validation ====================================
 
+/**
+ * Dify workflows typically return LLM output wrapped as a JSON string in the
+ * `answer` field. This helper merges parsed answer fields into the raw outputs
+ * so downstream Zod validation sees structured data.
+ */
+function mergeAnswerField(outputs: Record<string, unknown>): Record<string, unknown> {
+  if (typeof outputs.answer !== 'string') return outputs;
+
+  try {
+    const parsed = JSON.parse(outputs.answer) as Record<string, unknown>;
+    if (typeof parsed === 'object' && parsed !== null) {
+      // Merge: structured fields from parsed answer override the raw outputs,
+      // but keep any existing structured fields that weren't in the answer.
+      return { ...outputs, ...parsed };
+    }
+  } catch {
+    // Not valid JSON — leave outputs as-is for fallback display.
+  }
+  return outputs;
+}
+
 function validateComplaintAnalysis(outputs: Record<string, unknown>): ComplaintAnalysisOutput {
-  const parsed = ComplaintAnalysisOutputSchema.safeParse(outputs);
+  const merged = mergeAnswerField(outputs);
+  const parsed = ComplaintAnalysisOutputSchema.safeParse(merged);
   if (!parsed.success) {
     logger.warn('complaint analysis output failed validation', { errors: parsed.error.flatten() });
     throw dependencyUnavailableError('Dify', new Error('AI output failed validation'));
@@ -187,7 +206,8 @@ function validateComplaintAnalysis(outputs: Record<string, unknown>): ComplaintA
 }
 
 function validateTechnicianRecommendation(outputs: Record<string, unknown>): TechnicianRecommendationOutput {
-  const parsed = TechnicianRecommendationOutputSchema.safeParse(outputs);
+  const merged = mergeAnswerField(outputs);
+  const parsed = TechnicianRecommendationOutputSchema.safeParse(merged);
   if (!parsed.success) {
     logger.warn('technician recommendation output failed validation', { errors: parsed.error.flatten() });
     throw dependencyUnavailableError('Dify', new Error('AI output failed validation'));
@@ -196,7 +216,8 @@ function validateTechnicianRecommendation(outputs: Record<string, unknown>): Tec
 }
 
 function validateJobSummary(outputs: Record<string, unknown>): JobSummaryOutput {
-  const parsed = JobSummaryOutputSchema.safeParse(outputs);
+  const merged = mergeAnswerField(outputs);
+  const parsed = JobSummaryOutputSchema.safeParse(merged);
   if (!parsed.success) {
     logger.warn('job summary output failed validation', { errors: parsed.error.flatten() });
     throw dependencyUnavailableError('Dify', new Error('AI output failed validation'));
@@ -205,7 +226,8 @@ function validateJobSummary(outputs: Record<string, unknown>): JobSummaryOutput 
 }
 
 function validateBusinessAnalyst(outputs: Record<string, unknown>): BusinessAnalystOutput {
-  const parsed = BusinessAnalystOutputSchema.safeParse(outputs);
+  const merged = mergeAnswerField(outputs);
+  const parsed = BusinessAnalystOutputSchema.safeParse(merged);
   if (!parsed.success) {
     logger.warn('business analyst output failed validation', { errors: parsed.error.flatten() });
     throw dependencyUnavailableError('Dify', new Error('AI output failed validation'));
