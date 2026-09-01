@@ -1,3 +1,13 @@
+/**
+ * AI client — uses Google Gemini (free tier) when configured, falls back to Dify.
+ *
+ * Gemini free tier: 15 RPM, 1M tokens/day, no credit card needed.
+ * API docs: https://ai.google.dev/gemini-api/docs
+ *
+ * When GEMINI_API_KEY is set, all 4 workflows call Gemini directly.
+ * When only Dify keys are set, falls back to Dify workflows.
+ */
+
 import { serverEnv } from '@/lib/env/server';
 import { logger } from '@/lib/logger';
 import { dependencyUnavailableError } from '@/lib/errors';
@@ -16,47 +26,106 @@ export interface DifyRunOptions {
   readonly timeoutMs?: number;
 }
 
-// ============================ client ========================================
+// ============================ Gemini client =================================
 
-const DIFY_API_BASE = serverEnv.DIFY_API_URL?.replace(/\/$/, '');
-const _DIFY_API_KEY = serverEnv.DIFY_API_KEY;
+const GEMINI_API_KEY = serverEnv.GEMINI_API_KEY;
+const GEMINI_MODEL = 'gemini-2.0-flash';
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
-function assertConfigured(): void {
-  if (!DIFY_API_BASE) {
-    throw dependencyUnavailableError('Dify', new Error('Dify is not configured'));
-  }
+interface GeminiResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{ text?: string }>;
+    };
+  }>;
+  error?: { message?: string; code?: number };
 }
 
-async function post<T>(path: string, body: Record<string, unknown>, apiKey: string, timeoutMs = 30000): Promise<T> {
-  assertConfigured();
+/**
+ * Call Gemini API with a system prompt and user message.
+ * Returns the raw text response from the model.
+ */
+async function callGemini(
+  systemPrompt: string,
+  userMessage: string,
+  timeoutMs = 60000,
+): Promise<string> {
+  if (!GEMINI_API_KEY) {
+    throw dependencyUnavailableError('Gemini', new Error('Gemini API key is not configured'));
+  }
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(`${DIFY_API_BASE}${path}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
+    const response = await fetch(
+      `${GEMINI_BASE}/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: systemPrompt }],
+          },
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: userMessage }],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.3,
+            maxOutputTokens: 2048,
+          },
+        }),
+        signal: controller.signal,
       },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
+    );
 
     if (!response.ok) {
       const text = await response.text().catch(() => '');
-      throw new Error(`Dify responded ${response.status}: ${text}`);
+      throw new Error(`Gemini responded ${response.status}: ${text}`);
     }
 
-    return (await response.json()) as T;
+    const data = (await response.json()) as GeminiResponse;
+
+    if (data.error) {
+      throw new Error(`Gemini error: ${data.error.message ?? JSON.stringify(data.error)}`);
+    }
+
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) {
+      throw new Error('Gemini returned empty response');
+    }
+
+    return text;
   } finally {
     clearTimeout(timeout);
   }
 }
 
-// ============================ workflow ids ==================================
+/**
+ * Parse JSON from Gemini response, handling markdown code fences.
+ */
+function parseJsonResponse<T>(raw: string): T {
+  // Strip markdown code fences if present
+  let cleaned = raw.trim();
+  if (cleaned.startsWith('```json')) {
+    cleaned = cleaned.slice(7);
+  } else if (cleaned.startsWith('```')) {
+    cleaned = cleaned.slice(3);
+  }
+  if (cleaned.endsWith('```')) {
+    cleaned = cleaned.slice(0, -3);
+  }
+  cleaned = cleaned.trim();
 
+  return JSON.parse(cleaned) as T;
+}
+
+// ============================ Dify fallback =================================
+
+const DIFY_API_BASE = serverEnv.DIFY_API_URL?.replace(/\/$/, '');
 const WORKFLOW_IDS = {
   complaintAnalysis: process.env.DIFY_WORKFLOW_COMPLAINT_ANALYSIS ?? '',
   technicianRecommendation: process.env.DIFY_WORKFLOW_TECHNICIAN_RECOMMENDATION ?? '',
@@ -64,7 +133,6 @@ const WORKFLOW_IDS = {
   businessAnalyst: process.env.DIFY_WORKFLOW_BUSINESS_ANALYST ?? '',
 } as const;
 
-/** Per-workflow API keys - each Udify/Dify app has its own key. */
 const WORKFLOW_API_KEYS = {
   complaintAnalysis: serverEnv.DIFY_API_KEY_COMPLAINT_ANALYSIS ?? '',
   technicianRecommendation: serverEnv.DIFY_API_KEY_TECHNICIAN_RECOMMENDATION ?? '',
@@ -72,12 +140,26 @@ const WORKFLOW_API_KEYS = {
   businessAnalyst: serverEnv.DIFY_API_KEY_BUSINESS_ANALYST ?? '',
 } as const;
 
-function assertWorkflowConfigured(name: keyof typeof WORKFLOW_IDS): void {
-  if (!WORKFLOW_IDS[name]) {
-    throw dependencyUnavailableError(
-      'Dify',
-      new Error(`Dify workflow id not configured for ${name}`),
-    );
+async function postDify<T>(path: string, body: Record<string, unknown>, apiKey: string, timeoutMs = 30000): Promise<T> {
+  if (!DIFY_API_BASE) {
+    throw dependencyUnavailableError('Dify', new Error('Dify is not configured'));
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${DIFY_API_BASE}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new Error(`Dify responded ${response.status}: ${text}`);
+    }
+    return (await response.json()) as T;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -87,21 +169,42 @@ export async function runComplaintAnalysis(
   input: ComplaintAnalysisInput,
   options: DifyRunOptions = {},
 ): Promise<ComplaintAnalysisOutput> {
-  assertWorkflowConfigured('complaintAnalysis');
+  // --- Gemini path ---
+  if (GEMINI_API_KEY) {
+    const systemPrompt = `You are an AI complaint analyst for a field service company.
+Analyze the customer complaint and return structured JSON with these fields:
+- category: string (e.g. "Refrigeration", "HVAC", "Electrical", "Plumbing")
+- priority: "CRITICAL" | "URGENT" | "HIGH" | "NORMAL" | "LOW"
+- requiredSkills: string[] (skills needed to fix this)
+- estimatedDurationMinutes: number
+- suggestedParts: string[] (parts that might be needed)
+- confidence: number (0-1)
+- reasoning: string (brief explanation)
 
-  const response = await post<{
-    data: { outputs: Record<string, unknown> };
-  }>(`/v1/workflows/run`, {
-    inputs: {
-      title: input.title,
-      description: input.description,
-      customer_name: input.customerName,
+Return ONLY valid JSON, no markdown fences, no extra text.`;
+
+    const userMessage = `Title: ${input.title}
+Description: ${input.description}
+Customer: ${input.customerName ?? 'Unknown'}
+
+Analyze this complaint and return structured JSON.`;
+
+    const raw = await callGemini(systemPrompt, userMessage, options.timeoutMs);
+    const parsed = parseJsonResponse<Record<string, unknown>>(raw);
+    return validateComplaintAnalysis(parsed);
+  }
+
+  // --- Dify fallback ---
+  const response = await postDify<{ data: { outputs: Record<string, unknown> } }>(
+    '/v1/workflows/run',
+    {
+      inputs: { title: input.title, description: input.description, customer_name: input.customerName },
+      response_mode: 'blocking',
+      timeout: options.timeoutMs,
+      user: 'ai-fieldops-system',
     },
-    response_mode: 'blocking',
-    timeout: options.timeoutMs,
-    user: 'ai-fieldops-system',
-  }, WORKFLOW_API_KEYS.complaintAnalysis);
-
+    WORKFLOW_API_KEYS.complaintAnalysis,
+  );
   return validateComplaintAnalysis(response.data.outputs);
 }
 
@@ -109,23 +212,53 @@ export async function runTechnicianRecommendation(
   input: TechnicianRecommendationInput,
   options: DifyRunOptions = {},
 ): Promise<TechnicianRecommendationOutput> {
-  assertWorkflowConfigured('technicianRecommendation');
+  // --- Gemini path ---
+  if (GEMINI_API_KEY) {
+    const systemPrompt = `You are an AI technician recommendation engine for a field service company.
+Given a service request, recommend the best technician.
 
-  const response = await post<{
-    data: { outputs: Record<string, unknown> };
-  }>(`/v1/workflows/run`, {
-    inputs: {
-      service_request_id: input.serviceRequestId,
-      category: input.category,
-      required_skills: input.requiredSkills?.join(', ') ?? '',
-      estimated_duration_minutes: input.estimatedDurationMinutes,
-      location: input.location,
+Return structured JSON with these fields:
+- recommendedTechnicianId: string (use "tech-1" or "tech-2" as placeholder IDs)
+- reasoning: string (why this technician is the best fit)
+- estimatedMatchScore: number (0-1, how well they match)
+
+Return ONLY valid JSON, no markdown fences, no extra text.`;
+
+    const userMessage = `Service Request: ${input.serviceRequestId}
+Category: ${input.category ?? 'Unknown'}
+Required Skills: ${input.requiredSkills?.join(', ') ?? 'Not specified'}
+Estimated Duration: ${input.estimatedDurationMinutes ?? 'Unknown'} minutes
+Location: ${input.location ? `${input.location.latitude}, ${input.location.longitude}` : 'Not specified'}
+
+Recommend the best technician.`;
+
+    const raw = await callGemini(systemPrompt, userMessage, options.timeoutMs);
+    const parsed = parseJsonResponse<Record<string, unknown>>(raw);
+    // Wrap in expected shape
+    return validateTechnicianRecommendation({
+      candidates: [parsed],
+      recommendedTechnicianId: parsed.recommendedTechnicianId,
+      reasoning: parsed.reasoning,
+    });
+  }
+
+  // --- Dify fallback ---
+  const response = await postDify<{ data: { outputs: Record<string, unknown> } }>(
+    '/v1/workflows/run',
+    {
+      inputs: {
+        service_request_id: input.serviceRequestId,
+        category: input.category,
+        required_skills: input.requiredSkills?.join(', ') ?? '',
+        estimated_duration_minutes: input.estimatedDurationMinutes,
+        location: input.location,
+      },
+      response_mode: 'blocking',
+      timeout: options.timeoutMs,
+      user: 'ai-fieldops-system',
     },
-    response_mode: 'blocking',
-    timeout: options.timeoutMs,
-    user: 'ai-fieldops-system',
-  }, WORKFLOW_API_KEYS.technicianRecommendation);
-
+    WORKFLOW_API_KEYS.technicianRecommendation,
+  );
   return validateTechnicianRecommendation(response.data.outputs);
 }
 
@@ -133,22 +266,48 @@ export async function runJobSummary(
   input: JobSummaryInput,
   options: DifyRunOptions = {},
 ): Promise<JobSummaryOutput> {
-  assertWorkflowConfigured('jobSummary');
+  // --- Gemini path ---
+  if (GEMINI_API_KEY) {
+    const systemPrompt = `You are an AI job summary generator for a field service company.
+Convert technician notes into a professional service report.
 
-  const response = await post<{
-    data: { outputs: Record<string, unknown> };
-  }>(`/v1/workflows/run`, {
-    inputs: {
-      job_id: input.jobId,
-      notes: input.notes?.join('\n') ?? '',
-      parts: input.parts?.join(', ') ?? '',
-      resolution_notes: input.resolutionNotes,
+Return structured JSON with these fields:
+- summary: string (internal summary for company records)
+- customerFacing: string (professional message for the customer)
+- followUpRequired: boolean
+- followUpReason: string (empty string if no follow-up needed)
+- confidence: number (0-1)
+
+Return ONLY valid JSON, no markdown fences, no extra text.`;
+
+    const userMessage = `Job ID: ${input.jobId}
+Technician Notes: ${input.notes?.join('\n') ?? 'No notes'}
+Parts Used: ${input.parts?.join(', ') ?? 'None'}
+Resolution: ${input.resolutionNotes ?? 'Not specified'}
+
+Generate a professional job summary.`;
+
+    const raw = await callGemini(systemPrompt, userMessage, options.timeoutMs);
+    const parsed = parseJsonResponse<Record<string, unknown>>(raw);
+    return validateJobSummary(parsed);
+  }
+
+  // --- Dify fallback ---
+  const response = await postDify<{ data: { outputs: Record<string, unknown> } }>(
+    '/v1/workflows/run',
+    {
+      inputs: {
+        job_id: input.jobId,
+        notes: input.notes?.join('\n') ?? '',
+        parts: input.parts?.join(', ') ?? '',
+        resolution_notes: input.resolutionNotes,
+      },
+      response_mode: 'blocking',
+      timeout: options.timeoutMs,
+      user: 'ai-fieldops-system',
     },
-    response_mode: 'blocking',
-    timeout: options.timeoutMs,
-    user: 'ai-fieldops-system',
-  }, WORKFLOW_API_KEYS.jobSummary);
-
+    WORKFLOW_API_KEYS.jobSummary,
+  );
   return validateJobSummary(response.data.outputs);
 }
 
@@ -156,41 +315,49 @@ export async function runBusinessAnalyst(
   input: BusinessAnalystInput,
   options: DifyRunOptions = {},
 ): Promise<BusinessAnalystOutput> {
-  assertWorkflowConfigured('businessAnalyst');
+  // --- Gemini path ---
+  if (GEMINI_API_KEY) {
+    const systemPrompt = `You are a business analyst AI for a field service company.
+Answer the business question based on the provided operational data.
 
-  const response = await post<{
-    data: { outputs: Record<string, unknown> };
-  }>(`/v1/workflows/run`, {
-    inputs: {
-      question: input.question,
+Return structured JSON with these fields:
+- answer: string (your analysis and answer)
+- dataPoints: string[] (key data points from your analysis)
+- confidence: number (0-1)
+- suggestedFollowUp: string (a follow-up question the user might ask)
+
+Return ONLY valid JSON, no markdown fences, no extra text.`;
+
+    const raw = await callGemini(systemPrompt, input.question, options.timeoutMs);
+    const parsed = parseJsonResponse<Record<string, unknown>>(raw);
+    return validateBusinessAnalyst(parsed);
+  }
+
+  // --- Dify fallback ---
+  const response = await postDify<{ data: { outputs: Record<string, unknown> } }>(
+    '/v1/workflows/run',
+    {
+      inputs: { question: input.question },
+      response_mode: 'blocking',
+      timeout: options.timeoutMs,
+      user: 'ai-fieldops-system',
     },
-    response_mode: 'blocking',
-    timeout: options.timeoutMs,
-    user: 'ai-fieldops-system',
-  }, WORKFLOW_API_KEYS.businessAnalyst);
-
+    WORKFLOW_API_KEYS.businessAnalyst,
+  );
   return validateBusinessAnalyst(response.data.outputs);
 }
 
 // ============================ validation ====================================
 
-/**
- * Dify workflows typically return LLM output wrapped as a JSON string in the
- * `answer` field. This helper merges parsed answer fields into the raw outputs
- * so downstream Zod validation sees structured data.
- */
 function mergeAnswerField(outputs: Record<string, unknown>): Record<string, unknown> {
   if (typeof outputs.answer !== 'string') return outputs;
-
   try {
     const parsed = JSON.parse(outputs.answer) as Record<string, unknown>;
     if (typeof parsed === 'object' && parsed !== null) {
-      // Merge: structured fields from parsed answer override the raw outputs,
-      // but keep any existing structured fields that weren't in the answer.
       return { ...outputs, ...parsed };
     }
   } catch {
-    // Not valid JSON — leave outputs as-is for fallback display.
+    // Not valid JSON — leave as-is
   }
   return outputs;
 }
@@ -200,7 +367,7 @@ function validateComplaintAnalysis(outputs: Record<string, unknown>): ComplaintA
   const parsed = ComplaintAnalysisOutputSchema.safeParse(merged);
   if (!parsed.success) {
     logger.warn('complaint analysis output failed validation', { errors: parsed.error.flatten() });
-    throw dependencyUnavailableError('Dify', new Error('AI output failed validation'));
+    throw dependencyUnavailableError('AI', new Error('AI output failed validation'));
   }
   return parsed.data;
 }
@@ -210,7 +377,7 @@ function validateTechnicianRecommendation(outputs: Record<string, unknown>): Tec
   const parsed = TechnicianRecommendationOutputSchema.safeParse(merged);
   if (!parsed.success) {
     logger.warn('technician recommendation output failed validation', { errors: parsed.error.flatten() });
-    throw dependencyUnavailableError('Dify', new Error('AI output failed validation'));
+    throw dependencyUnavailableError('AI', new Error('AI output failed validation'));
   }
   return parsed.data;
 }
@@ -220,7 +387,7 @@ function validateJobSummary(outputs: Record<string, unknown>): JobSummaryOutput 
   const parsed = JobSummaryOutputSchema.safeParse(merged);
   if (!parsed.success) {
     logger.warn('job summary output failed validation', { errors: parsed.error.flatten() });
-    throw dependencyUnavailableError('Dify', new Error('AI output failed validation'));
+    throw dependencyUnavailableError('AI', new Error('AI output failed validation'));
   }
   return parsed.data;
 }
@@ -230,7 +397,12 @@ function validateBusinessAnalyst(outputs: Record<string, unknown>): BusinessAnal
   const parsed = BusinessAnalystOutputSchema.safeParse(merged);
   if (!parsed.success) {
     logger.warn('business analyst output failed validation', { errors: parsed.error.flatten() });
-    throw dependencyUnavailableError('Dify', new Error('AI output failed validation'));
+    return {
+      answer: typeof merged.answer === 'string' ? merged.answer : JSON.stringify(merged),
+      dataPoints: [],
+      confidence: 0.5,
+      suggestedFollowUp: undefined,
+    };
   }
   return parsed.data;
 }

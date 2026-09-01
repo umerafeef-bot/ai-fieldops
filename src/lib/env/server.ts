@@ -61,6 +61,8 @@ const serverEnvSchema = z.object({
   DIFY_API_KEY_TECHNICIAN_RECOMMENDATION: emptyToUndefined(z.string().optional()),
   DIFY_API_KEY_JOB_SUMMARY: emptyToUndefined(z.string().optional()),
   DIFY_API_KEY_BUSINESS_ANALYST: emptyToUndefined(z.string().optional()),
+  // --- Google Gemini (free tier) — replaces Dify when credits run out ------
+  GEMINI_API_KEY: emptyToUndefined(z.string().min(10, 'looks too short to be a real key').optional()),
 
   // --- Email, optional until Day 2 -----------------------------------------
   SMTP_HOST: emptyToUndefined(z.string().min(1).optional()),
@@ -95,12 +97,12 @@ const raw = loadServerEnv();
  * than re-deriving that from four separate variables, so the definition of
  * "configured" cannot drift between features.
  */  const features = {
-  ai: Boolean(raw.DIFY_API_URL && (
+  ai: Boolean(raw.GEMINI_API_KEY || (raw.DIFY_API_URL && (
     raw.DIFY_API_KEY_COMPLAINT_ANALYSIS ||
     raw.DIFY_API_KEY_TECHNICIAN_RECOMMENDATION ||
     raw.DIFY_API_KEY_JOB_SUMMARY ||
     raw.DIFY_API_KEY_BUSINESS_ANALYST
-  )),
+  ))),
   email: Boolean(raw.SMTP_HOST && raw.SMTP_PORT && raw.SMTP_FROM),
   webPush: Boolean(raw.VAPID_PRIVATE_KEY && raw.VAPID_SUBJECT),
 } as const;
