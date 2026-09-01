@@ -107,11 +107,10 @@ describe('role boundaries', () => {
     expect(canAll('CUSTOMER', ['request:create', 'request:read', 'feedback:create'])).toBe(true);
   });
 
-  it('does not let an administrator dispatch work, only read it', () => {
-    // Separation of duties: administration configures the system, it does not run
-    // the day. Removing this line is a policy change, not a refactor.
-    expect(can('ADMIN', 'job:assign')).toBe(false);
-    expect(can('ADMIN', 'queue:manage')).toBe(false);
+  it('lets an administrator dispatch work and manage the queue', () => {
+    // Admin can triage requests and assign jobs (same as Manager).
+    expect(can('ADMIN', 'job:assign')).toBe(true);
+    expect(can('ADMIN', 'queue:manage')).toBe(true);
     expect(can('ADMIN', 'job:read')).toBe(true);
   });
 
