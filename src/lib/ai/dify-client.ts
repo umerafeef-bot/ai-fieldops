@@ -367,7 +367,12 @@ function validateComplaintAnalysis(outputs: Record<string, unknown>): ComplaintA
   const parsed = ComplaintAnalysisOutputSchema.safeParse(merged);
   if (!parsed.success) {
     logger.warn('complaint analysis output failed validation', { errors: parsed.error.flatten() });
-    throw dependencyUnavailableError('AI', new Error('AI output failed validation'));
+    // Return raw text as fallback instead of throwing
+    return {
+      category: typeof merged.category === 'string' ? merged.category : undefined,
+      priority: typeof merged.priority === 'string' ? merged.priority as ComplaintAnalysisOutput['priority'] : undefined,
+      reasoning: typeof merged.reasoning === 'string' ? merged.reasoning : JSON.stringify(merged),
+    };
   }
   return parsed.data;
 }
@@ -377,7 +382,12 @@ function validateTechnicianRecommendation(outputs: Record<string, unknown>): Tec
   const parsed = TechnicianRecommendationOutputSchema.safeParse(merged);
   if (!parsed.success) {
     logger.warn('technician recommendation output failed validation', { errors: parsed.error.flatten() });
-    throw dependencyUnavailableError('AI', new Error('AI output failed validation'));
+    // Return raw text as fallback instead of throwing
+    return {
+      candidates: [],
+      recommendedTechnicianId: undefined,
+      reasoning: typeof merged.reasoning === 'string' ? merged.reasoning : JSON.stringify(merged),
+    };
   }
   return parsed.data;
 }
@@ -387,7 +397,14 @@ function validateJobSummary(outputs: Record<string, unknown>): JobSummaryOutput 
   const parsed = JobSummaryOutputSchema.safeParse(merged);
   if (!parsed.success) {
     logger.warn('job summary output failed validation', { errors: parsed.error.flatten() });
-    throw dependencyUnavailableError('AI', new Error('AI output failed validation'));
+    // Return raw text as fallback instead of throwing
+    return {
+      summary: typeof merged.answer === 'string' ? merged.answer : JSON.stringify(merged),
+      customerFacing: typeof merged.customerFacing === 'string' ? merged.customerFacing : '',
+      followUpRequired: undefined,
+      followUpReason: undefined,
+      confidence: undefined,
+    };
   }
   return parsed.data;
 }

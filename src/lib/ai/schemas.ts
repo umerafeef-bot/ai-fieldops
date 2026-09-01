@@ -25,7 +25,7 @@ export const ComplaintAnalysisOutputSchema = z.object({
   suggestedParts: z.array(z.string()).optional(),
   confidence: z.number().min(0).max(1).optional(),
   reasoning: z.string().optional(),
-});
+}).passthrough();
 
 export type ComplaintAnalysisOutput = z.infer<typeof ComplaintAnalysisOutputSchema>;
 
@@ -58,7 +58,8 @@ export const TechnicianRecommendationOutputSchema = z.object({
   recommendedTechnicianId: z.string().optional(),
   reasoning: z.string().optional(),
   answer: z.string().optional(),
-});
+  estimatedMatchScore: z.number().optional(),
+}).passthrough();
 
 export type TechnicianRecommendationOutput = z.infer<typeof TechnicianRecommendationOutputSchema>;
 
@@ -74,12 +75,12 @@ export const JobSummaryInputSchema = z.object({
 export type JobSummaryInput = z.infer<typeof JobSummaryInputSchema>;
 
 export const JobSummaryOutputSchema = z.object({
-  summary: z.string(),
-  customerFacing: z.string(),
+  summary: z.string().optional(),
+  customerFacing: z.string().optional(),
   followUpRequired: z.boolean().optional(),
   followUpReason: z.string().optional(),
   confidence: z.number().min(0).max(1).optional(),
-});
+}).passthrough();
 
 export type JobSummaryOutput = z.infer<typeof JobSummaryOutputSchema>;
 
@@ -107,10 +108,10 @@ export const BusinessAnalystInputSchema = z.object({
 export type BusinessAnalystInput = z.infer<typeof BusinessAnalystInputSchema>;
 
 export const BusinessAnalystOutputSchema = z.object({
-  answer: z.string(),
+  answer: z.string().optional(),
   dataPoints: z.array(z.string()).optional(),
   confidence: z.number().min(0).max(1).optional(),
   suggestedFollowUp: z.string().optional(),
-});
+}).passthrough();
 
 export type BusinessAnalystOutput = z.infer<typeof BusinessAnalystOutputSchema>;
