@@ -18,8 +18,11 @@ next-env.d.ts
 # env — never commit real secrets
 .env
 .env.local
-.env.*.local
+.env.*
 !.env.example
+
+# agent/session tooling state, logs and caches (local only)
+.freebuff/
 
 # prisma
 prisma/*.db
