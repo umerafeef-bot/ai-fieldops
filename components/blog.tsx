@@ -1,5 +1,5 @@
 import { Card, CardContent } from "@/components/ui/card"
-import { Mail, Phone, Quote } from "lucide-react"
+import { Phone, Quote } from "lucide-react"
 
 export default function References() {
   const references = [
@@ -8,7 +8,6 @@ export default function References() {
       role: "Senior Flutter Mobile App Developer",
       company: "Nexl Tech",
       note: "Professional Reference — worked together at Nexl Tech",
-      email: "abdulwahab@gmail.com",
       phone: "+92 333 1020603",
     },
   ]
@@ -35,12 +34,6 @@ export default function References() {
                   </p>
                   <p className="text-sm text-muted-foreground mt-2">{ref.note}</p>
                   <div className="flex flex-col sm:flex-row gap-4 mt-6">
-                    <a
-                      href={`mailto:${ref.email}`}
-                      className="flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors"
-                    >
-                      <Mail className="h-4 w-4" /> {ref.email}
-                    </a>
                     <a
                       href={`tel:${ref.phone.replace(/\s/g, "")}`}
                       className="flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors"
