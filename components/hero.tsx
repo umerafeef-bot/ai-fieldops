@@ -15,7 +15,7 @@ export default function Hero() {
             </h1>
             <p className="mx-auto max-w-[700px] text-xl text-muted-foreground md:text-2xl">
               <span className="js-only">
-                <span>React Native Developer — Mobile App Development Intern</span>
+                <span>AI Automation &amp; React Native Developer</span>
               </span>
               <noscript>
                 <span>Mobile App Developer | Full Stack Developer | Flutter Expert | AI Automation</span>
@@ -24,15 +24,18 @@ export default function Hero() {
           </div>
           <div className="max-w-[700px] text-muted-foreground">
             <p className="text-lg">
-              BS Computer Science student focused on cross-platform mobile development with React Native, Firebase Authentication, and REST API integration.
+                BS Computer Science student with hands-on experience in AI automation, GenAI/LLM applications, cross-platform mobile development, Firebase, REST APIs, and interactive web projects.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-4 mt-6">
             <Button asChild size="lg" className="rounded-full">
-              <Link href="#contact">Get In Touch</Link>
+              <Link href="#projects">View Projects</Link>
             </Button>
             <Button asChild variant="outline" size="lg" className="rounded-full">
-              <Link href="#projects">View My Work</Link>
+              <Link href="https://github.com/umerafeef-bot" target="_blank" rel="noopener noreferrer">GitHub</Link>
+            </Button>
+            <Button asChild variant="ghost" size="lg" className="rounded-full">
+              <Link href="#contact">Contact Me</Link>
             </Button>
           </div>
           <div className="flex gap-4 mt-6">
@@ -47,7 +50,7 @@ export default function Hero() {
               </Link>
             </Button>
             <Button variant="ghost" size="icon" asChild>
-              <Link href="mailto:umerafeef@gmail.com">
+              <Link href="mailto:umerafeef@gift.edu.pk">
                 <Mail className="h-5 w-5" />
                 <span className="sr-only">Email</span>
               </Link>

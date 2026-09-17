@@ -15,11 +15,11 @@ import Link from "next/link"
 const navItems = [
   { name: "Home", href: "#home" },
   { name: "About", href: "#about" },
+  { name: "Skills", href: "#skills" },
   { name: "Experience", href: "#experience" },
   { name: "Projects", href: "#projects" },
   { name: "Education", href: "#education" },
-  { name: "References", href: "#references" },
-  { name: "Contact Me", href: "#contact" },
+  { name: "Contact", href: "#contact" },
 ]
 
 export default function Header() {

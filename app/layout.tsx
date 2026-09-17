@@ -5,9 +5,9 @@ import ClientLayout from "./client"
 import { Suspense } from "react"
 
 export const metadata: Metadata = {
-  title: "Umer Afeef | React Native Developer",
+  title: "Umer Afeef | AI Automation & React Native Developer",
   description:
-    "Portfolio of Umer Afeef, a React Native Developer specializing in cross-platform mobile apps, Firebase Authentication, REST APIs, JavaScript, and Unity with C#.",
+    "Portfolio of Umer Afeef, an AI automation and React Native developer building GenAI/LLM applications, intelligent workflows, mobile apps, and interactive web projects.",
   keywords: [
     "Umer Afeef",
     "React Native Developer",
@@ -28,7 +28,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_US",
-    title: "Umer Afeef | React Native Developer",
+    title: "Umer Afeef | AI Automation & React Native Developer",
     description:
       "Portfolio of Umer Afeef, a React Native Developer specializing in cross-platform mobile apps, Firebase Authentication, REST APIs, JavaScript, and Unity with C#.",
     siteName: "Umer Afeef Portfolio",
@@ -43,7 +43,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Umer Afeef | React Native Developer",
+    title: "Umer Afeef | AI Automation & React Native Developer",
     description:
       "Portfolio of Umer Afeef, a React Native Developer specializing in cross-platform mobile apps, Firebase Authentication, REST APIs, JavaScript, and Unity with C#.",
     images: ["/favicon.png"],

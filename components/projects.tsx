@@ -1,50 +1,40 @@
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Gamepad2, Smartphone } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { ExternalLink, Gamepad2, Github, Smartphone, Sparkles, Watch } from "lucide-react"
 
 export default function Projects() {
+  const featuredProjects = [
+    {
+      title: "AI FieldOps",
+      description:
+        "AI-assisted field-service management application for triage, technician recommendations, job summaries and business Q&A, designed so AI advises while server-side validation controls actions.",
+      tags: ["GenAI / LLM", "AI Automation", "Full Stack"],
+      href: "https://github.com/umerafeef-bot/ai-fieldops",
+      icon: Sparkles,
+    },
+    {
+      title: "Umer-Watches",
+      description:
+        "Premium watch storefront featuring an interactive Three.js/3D watch hero, responsive product presentation, polished UI and modern e-commerce-oriented design.",
+      tags: ["Web Development", "Three.js", "Interactive UI", "E-commerce"],
+      href: "https://github.com/umerafeef-bot/Umer-Watches",
+      icon: Watch,
+    },
+  ]
+
   const projects = [
     {
-      title: "Endless Runner (Unity)",
-      description:
-        "A fast-paced 3D endless runner built in Unity with C#, featuring procedural level generation, object pooling for performance, and increasing difficulty scaling.",
-      tags: ["Unity", "C#", "3D", "Mobile"],
-      type: "game",
-    },
-    {
-      title: "2D Platformer (Unity)",
-      description:
-        "A pixel-art 2D platformer with custom physics, a state-machine character controller, enemy AI, and collectible progression systems.",
-      tags: ["Unity", "C#", "2D", "Physics"],
-      type: "game",
-    },
-    {
-      title: "Puzzle Game (Unity)",
-      description:
-        "A grid-based puzzle game with level editor tooling, save/load progression, and integrated rewarded ads and in-app purchases.",
-      tags: ["Unity", "C#", "IAP", "Unity Ads"],
-      type: "game",
-    },
-    {
       title: "Commerce App",
-      description:
-        "A cross-platform shopping app with Firebase Authentication, secure payment integration, and real-time data synchronisation.",
-      tags: ["React Native", "Firebase", "REST APIs", "Payments"],
-      type: "app",
+      description: "Cross-platform shopping app with Firebase Authentication, secure payment integration and real-time data synchronisation.",
+      tags: ["React Native", "Mobile", "Firebase"],
+      icon: Smartphone,
     },
     {
-      title: "AI Automation Dashboard",
-      description:
-        "A web dashboard that automates repetitive business tasks through AI workflows, built with a UX-first design approach.",
-      tags: ["AI Workflows", "UI/UX", "Web Dashboard"],
-      type: "app",
-    },
-    {
-      title: "Unity Games: Endless Runner & Grid Puzzle",
-      description:
-        "A 3D endless runner with procedural level generation and object pooling, plus a grid-based puzzle game with level-editor tooling and save/load.",
-      tags: ["Unity", "C#", "3D", "Level Design"],
-      type: "app",
+      title: "Unity Games",
+      description: "3D endless runner with procedural level generation and object pooling, plus a grid-based puzzle game with level-editor tooling and save/load.",
+      tags: ["Unity", "C#"],
+      icon: Gamepad2,
     },
   ]
 
@@ -55,35 +45,69 @@ export default function Projects() {
           <div className="space-y-4 text-center">
             <h2 className="text-3xl font-bold tracking-tighter sm:text-4xl md:text-5xl">Projects</h2>
             <p className="mx-auto max-w-[700px] text-muted-foreground md:text-xl/relaxed lg:text-base/relaxed xl:text-xl/relaxed">
-              A selection of my mobile apps and Unity games
+              Selected work across AI automation, full-stack applications, mobile development and interactive web experiences.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-12">
-            {projects.map((project, index) => (
-              <div key={index} className="project-card">
-                <Card className="overflow-hidden h-full flex flex-col">
-                  <CardContent className="project-content flex-1 flex flex-col p-5">
-                    <div className="flex items-center gap-2">
-                      {project.type === "game" ? (
-                        <Gamepad2 className="h-5 w-5 text-primary" />
-                      ) : (
-                        <Smartphone className="h-5 w-5 text-primary" />
-                      )}
-                      <h3 className="text-lg font-bold">{project.title}</h3>
+          <div className="space-y-5">
+            <div className="flex items-center gap-3">
+              <Sparkles className="h-5 w-5 text-primary" />
+              <h3 className="text-xl font-bold">Featured Projects</h3>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {featuredProjects.map((project) => {
+                const Icon = project.icon
+                return (
+                  <Card key={project.title} className="group h-full overflow-hidden border-primary/30 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-primary/10">
+                    <div className="h-2 bg-gradient-to-r from-primary via-primary/60 to-primary/20" />
+                    <CardContent className="flex h-full flex-col p-6">
+                      <div className="mb-5 flex items-start justify-between gap-4">
+                        <div className="flex items-center gap-3">
+                          <div className="rounded-xl bg-primary/10 p-3 text-primary">
+                            <Icon className="h-6 w-6" />
+                          </div>
+                          <div>
+                            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Featured</p>
+                            <h3 className="text-2xl font-bold">{project.title}</h3>
+                          </div>
+                        </div>
+                      </div>
+                      <p className="flex-1 text-muted-foreground">{project.description}</p>
+                      <div className="mt-6 flex flex-wrap gap-2">
+                        {project.tags.map((tag) => <Badge key={tag} variant="secondary">{tag}</Badge>)}
+                      </div>
+                      <div className="mt-6">
+                        <Button asChild variant="outline">
+                          <a href={project.href} target="_blank" rel="noopener noreferrer">
+                            <Github className="mr-2 h-4 w-4" /> Repository <ExternalLink className="ml-2 h-4 w-4" />
+                          </a>
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {projects.map((project) => {
+              const Icon = project.icon
+              return (
+                <Card key={project.title} className="project-card h-full transition-all duration-300 hover:-translate-y-1 hover:shadow-lg">
+                  <CardContent className="flex h-full flex-col p-6">
+                    <div className="flex items-center gap-3">
+                      <Icon className="h-5 w-5 text-primary" />
+                      <h3 className="text-xl font-bold">{project.title}</h3>
                     </div>
-                    <p className="text-sm text-muted-foreground mt-2 flex-1">{project.description}</p>
-                    <div className="flex flex-wrap gap-2 mt-4">
-                      {project.tags.map((tag, i) => (
-                        <Badge key={i} variant="secondary" className="text-xs">
-                          {tag}
-                        </Badge>
-                      ))}
+                    <p className="mt-3 flex-1 text-sm text-muted-foreground">{project.description}</p>
+                    <div className="mt-5 flex flex-wrap gap-2">
+                      {project.tags.map((tag) => <Badge key={tag} variant="secondary" className="text-xs">{tag}</Badge>)}
                     </div>
                   </CardContent>
                 </Card>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       </div>
