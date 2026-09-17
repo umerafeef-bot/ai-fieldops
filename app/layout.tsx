@@ -30,7 +30,7 @@ export const metadata: Metadata = {
     locale: "en_US",
     title: "Umer Afeef | AI Automation & React Native Developer",
     description:
-      "Portfolio of Umer Afeef, a React Native Developer specializing in cross-platform mobile apps, Firebase Authentication, REST APIs, JavaScript, and Unity with C#.",
+      "Portfolio of Umer Afeef, an AI automation and React Native developer building GenAI/LLM applications, intelligent workflows, mobile apps, and interactive web projects.",
     siteName: "Umer Afeef Portfolio",
     images: [
       {
@@ -45,7 +45,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Umer Afeef | AI Automation & React Native Developer",
     description:
-      "Portfolio of Umer Afeef, a React Native Developer specializing in cross-platform mobile apps, Firebase Authentication, REST APIs, JavaScript, and Unity with C#.",
+      "Portfolio of Umer Afeef, an AI automation and React Native developer building GenAI/LLM applications, intelligent workflows, mobile apps, and interactive web projects.",
     images: ["/favicon.png"],
   },
   robots: {
